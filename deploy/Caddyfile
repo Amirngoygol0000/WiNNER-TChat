@@ -1,0 +1,6 @@
+{$API_DOMAIN} {
+  reverse_proxy api:8000
+}
+{$VOICE_DOMAIN} {
+  reverse_proxy livekit:7880
+}

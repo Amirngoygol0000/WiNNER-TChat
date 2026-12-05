@@ -1,0 +1,47 @@
+services:
+  api:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_PATH: /data/devices.db
+      LIVEKIT_PUBLIC_URL: ${LIVEKIT_PUBLIC_URL}
+    volumes:
+      - tchat-data:/data
+    depends_on:
+      - livekit
+    networks: [private]
+  livekit:
+    image: livekit/livekit-server:v1.9.0
+    command: ["--config", "/etc/livekit.yaml"]
+    restart: unless-stopped
+    volumes:
+      - ./deploy/livekit.yaml:/etc/livekit.yaml:ro
+    ports:
+      - "7881:7881/tcp"
+      - "7882:7882/udp"
+      - "50000-50100:50000-50100/udp"
+    networks: [private]
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      API_DOMAIN: ${API_DOMAIN}
+      VOICE_DOMAIN: ${VOICE_DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+      - "7880:7880/tcp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on: [api, livekit]
+    networks: [private]
+volumes:
+  tchat-data:
+  caddy-data:
+  caddy-config:
+networks:
+  private:

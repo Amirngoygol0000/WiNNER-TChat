@@ -1,18 +1,20 @@
-# Security notes
+# Security status
 
-This repository is an early prototype, not an audited or production-ready messenger.
+This repository is a development prototype, not an audited secure messenger. Do not use it for sensitive conversations or treat it as production-ready.
 
-## No-account model
-A client automatically enrolls a random device identity. The relay stores the device ID and public keys, not a human name, phone number, email, password, or biometric data. This is not equivalent to having no server-side identity.
+## Identity and privacy
+- A device enrolls a random device ID and public keys; no phone/email/password is required.
+- The server stores device identifiers and public keys. This is pseudonymous device identity, not zero server-side identity.
+- Android biometrics must remain local and may only unlock a local key. Never upload biometric templates or authentication results.
 
-## Invite codes
-Codes are random, one-use, and expire after 10 minutes. They should be shared privately. Anyone who obtains an unused code may claim it first. Confirm the peer's cryptographic fingerprint through a separate trusted channel before sending private information.
+## Text and voice
+- WebSocket messages are signed and relayed to room members. Signatures provide authenticity/integrity, not confidentiality.
+- Do not claim end-to-end encryption until a reviewed ratcheting protocol, authenticated key verification, key rotation/revocation, and recovery design are implemented and independently audited.
+- LiveKit access tokens are short-lived and room-scoped. The current integration does not configure media E2EE or distribute media keys; voice must not be marketed as end-to-end encrypted.
 
-## Message relay
-The relay accepts ciphertext and verifies an Ed25519 signature from the enrolled device key. It routes messages only to online room members and does not persist messages. This does not itself provide end-to-end confidentiality: client-side encryption and a reviewed ratcheting protocol are still required.
-
-## Biometrics
-Android's biometric system should unlock a locally protected key through Android Keystore. Do not transmit fingerprints, biometric templates, or biometric authentication data to the relay. The current Android scaffold only demonstrates the prompt and does not yet gate a cryptographic key.
-
-## Before public use
-Add TLS/WSS, persistent managed storage, strict request and connection limits, abuse reporting/blocking, key rotation/revocation, multi-device recovery design, automated tests, dependency review, and an independent security audit. Never put JWT_SECRET in source control.
+## Deployment
+- Keep `JWT_SECRET`, LiveKit API key, and LiveKit API secret out of source control.
+- Use HTTPS/WSS with valid TLS certificates.
+- Use a persistent disk for SQLite and back it up. Run one API instance only with SQLite.
+- Expose only required ports. WebRTC requires UDP media ports; configure cloud and host firewalls consistently.
+- Add rate limiting, invite abuse controls, revocation, monitoring, and an incident-response process before public launch.

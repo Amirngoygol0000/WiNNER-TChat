@@ -8,9 +8,10 @@ os.environ["DATABASE_PATH"] = os.path.join(_tmp.name, "test.db")
 
 from fastapi.testclient import TestClient
 from nacl.signing import SigningKey
-from server.main import app
+from server.main import app, startup
 
 client = TestClient(app)
+startup()
 
 
 def enroll():
@@ -72,3 +73,39 @@ def test_cannot_accept_own_invite():
         json={"code": invite.json()["code"]},
     )
     assert response.status_code == 400
+
+
+def test_group_room_invites_multiple_members():
+    owner, _ = enroll()
+    created = client.post("/v1/rooms", headers=auth(owner["access_token"]), json={"name": "Friends"})
+    assert created.status_code == 201
+    payload = created.json()
+    assert payload["name"] == "Friends"
+    assert len(payload["invite_code"]) == 8
+    second, _ = enroll()
+    accepted = client.post("/v1/invites/accept", headers=auth(second["access_token"]), json={"code": payload["invite_code"]})
+    assert accepted.status_code == 200
+    assert accepted.json()["room_id"] == payload["room_id"]
+    invite_again = client.post(f"/v1/rooms/{payload['room_id']}/invites", headers=auth(second["access_token"]))
+    assert invite_again.status_code == 201
+    third, _ = enroll()
+    accepted_third = client.post("/v1/invites/accept", headers=auth(third["access_token"]), json={"code": invite_again.json()["code"]})
+    assert accepted_third.status_code == 200
+    members = client.get(f"/v1/rooms/{payload['room_id']}/members", headers=auth(owner["access_token"]))
+    assert members.status_code == 200
+    assert len(members.json()["members"]) == 3
+
+
+def test_non_member_cannot_get_room_members():
+    owner, _ = enroll()
+    created = client.post("/v1/rooms", headers=auth(owner["access_token"]), json={})
+    outsider, _ = enroll()
+    response = client.get(f"/v1/rooms/{created.json()['room_id']}/members", headers=auth(outsider["access_token"]))
+    assert response.status_code == 404
+
+
+def test_voice_token_requires_server_configuration():
+    owner, _ = enroll()
+    created = client.post("/v1/rooms", headers=auth(owner["access_token"]), json={})
+    response = client.post(f"/v1/rooms/{created.json()['room_id']}/voice-token", headers=auth(owner["access_token"]))
+    assert response.status_code == 503
