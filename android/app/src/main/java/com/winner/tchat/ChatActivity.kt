@@ -1,6 +1,8 @@
 package com.winner.tchat
 
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
@@ -41,6 +43,14 @@ class ChatActivity : AppCompatActivity() {
     private val crypto = ChatCrypto()
     private var socket: WebSocket? = null
     @Volatile private var connected = false
+    @Volatile private var destroyed = false
+    @Volatile private var reconnectScheduled = false
+    private var reconnectAttempts = 0
+    private val reconnectHandler = Handler(Looper.getMainLooper())
+    private val reconnectTask = Runnable {
+        reconnectScheduled = false
+        if (!destroyed && !connected) connectSocket()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -156,6 +166,9 @@ class ChatActivity : AppCompatActivity() {
                 when (packet.optString("type")) {
                     "connected" -> runOnUiThread {
                         connected = true
+                        reconnectAttempts = 0
+                        reconnectScheduled = false
+                        reconnectHandler.removeCallbacks(reconnectTask)
                         sendButton.isEnabled = true
                         status.text = "متصل شدی؛ پیام‌ها برای اعضای آنلاین ارسال می‌شوند."
                     }
@@ -169,20 +182,35 @@ class ChatActivity : AppCompatActivity() {
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 connected = false
-                runOnUiThread {
-                    sendButton.isEnabled = false
-                    status.text = "اتصال قطع شد: " + (t.message ?: "خطای شبکه")
-                }
+                if (socket === webSocket) socket = null
+                scheduleReconnect("اتصال قطع شد: " + (t.message ?: "خطای شبکه"))
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                 connected = false
-                runOnUiThread {
-                    sendButton.isEnabled = false
-                    status.text = "اتصال بسته شد."
+                if (socket === webSocket) socket = null
+                if (!destroyed && code != 1000) {
+                    scheduleReconnect("اتصال بسته شد: " + reason.ifBlank { code.toString() })
+                } else {
+                    runOnUiThread {
+                        sendButton.isEnabled = false
+                        status.text = "اتصال بسته شد."
+                    }
                 }
             }
         })
+    }
+
+    private fun scheduleReconnect(reason: String) {
+        if (destroyed || reconnectScheduled) return
+        reconnectScheduled = true
+        val delayMs = minOf(30_000L, 1_000L shl reconnectAttempts.coerceAtMost(5))
+        reconnectAttempts = (reconnectAttempts + 1).coerceAtMost(6)
+        runOnUiThread {
+            sendButton.isEnabled = false
+            status.text = reason + "؛ تلاش مجدد تا " + (delayMs / 1000) + " ثانیهٔ دیگر…"
+            reconnectHandler.postDelayed(reconnectTask, delayMs)
+        }
     }
 
     private fun sendMessage() {
@@ -281,7 +309,9 @@ class ChatActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        destroyed = true
         connected = false
+        reconnectHandler.removeCallbacks(reconnectTask)
         socket?.close(1000, "leaving chat")
         socket = null
         super.onDestroy()
