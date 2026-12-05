@@ -1,66 +1,44 @@
 # WiNNER TChat
 
-**A terminal-first internet messenger prototype for Termux.**
+**A no-account internet messenger project with a native Android client and a Python/Termux development core.**
 
-> Status: early development. This repository is a scaffold, not a production-ready secure messenger. Do not use it for sensitive or safety-critical conversations yet.
+> Status: early development scaffold. This repository is not a production-ready secure messenger. Do not use it for sensitive conversations.
 
-## Design
+## Product direction
 
-- Python + FastAPI WebSocket relay.
-- Client-side encryption primitives using PyNaCl (Curve25519 `Box` + Ed25519 signatures).
-- The relay is intended to forward ciphertext only; it must never receive plaintext or private keys.
-- Users must compare identity fingerprints through a separate trusted channel before trusting a contact.
-- No offline message queue in the first prototype.
+- No email, phone number, or password-based sign-up.
+- Create a random cryptographic identity locally on first launch.
+- Let users connect using short-lived invite codes.
+- Use Android's system biometric/device-credential prompt locally to unlock private identity material. Biometric data must never leave the device.
+- Use a cloud-hosted relay for internet connectivity; Termux is a development/admin environment, not a required always-on server on the owner's phone.
+- Encrypt messages end-to-end on clients; the relay should only route ciphertext.
+
+## Repository layout
+
+- `android/` — native Android app scaffold and local biometric prompt.
+- `server/` — early FastAPI WebSocket relay prototype; not yet compatible with the new no-account invite flow.
+- `client/` — early Python cryptographic identity prototype and Termux CLI.
+- `SECURITY.md` — threat model and current limitations.
+
+## Android app
+
+Open the `android/` directory in Android Studio and sync Gradle. See [android/README.md](android/README.md).
+
+The Android app currently demonstrates only the native entry screen and biometric prompt. It does not yet create messaging identities, resolve invite codes, or send messages.
+
+## Termux development setup
+
+```bash
+pkg update -y && pkg install python git -y
+git clone https://github.com/Amirngoygol0000/WiNNER-TChat.git
+cd WiNNER-TChat
+pip install -r requirements.txt
+```
+
+The Python CLI and relay remain prototypes; the old account/password API has not yet been replaced by the no-account invite-code protocol.
 
 ## Security limitations
 
-The initial crypto module uses long-term static identity keys. It does **not** implement the Signal Double Ratchet, forward secrecy per message, post-compromise security, multi-device sessions, or audited key transparency. A server-side database in a free hosting container may be ephemeral. This prototype is not suitable for real confidential communications until the protocol, storage, deployment, and implementation have undergone independent security review.
+The current Python crypto uses static long-term identity keys and does not implement the Signal Double Ratchet, per-message forward secrecy, post-compromise security, multi-device sessions, key transparency, or an audited protocol. The new Android scaffold does not yet protect messaging keys with Android Keystore. The relay deployment, persistent storage, rate limiting, abuse controls, and security review are also incomplete.
 
-## Project layout
-
-- `server/main.py` — authenticated API and online-only WebSocket relay.
-- `client/crypto.py` — local identity encryption, fingerprints, signed encrypted envelopes.
-- `client/main.py` — Termux-friendly identity management CLI.
-- `SECURITY.md` — threat model and security notes.
-
-## Local development
-
-Use Python 3.11 or newer.
-
-```bash
-python -m venv .venv
-. .venv/bin/activate
-pip install -r requirements.txt
-cp .env.example .env
-```
-
-Set a random `JWT_SECRET` in `.env`, then load it into your shell (or export it manually):
-
-```bash
-export JWT_SECRET="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')"
-uvicorn server.main:app --host 127.0.0.1 --port 8000
-```
-
-In another terminal:
-
-```bash
-python -m client.main init
-python -m client.main fingerprint
-```
-
-The current client CLI manages local identity only. Network registration, login, contact verification UI, and interactive chat are planned next.
-
-## Termux
-
-```bash
-pkg update && pkg upgrade
-pkg install python git
- git clone https://github.com/Amirngoygol0000/WiNNER-TChat.git
-cd WiNNER-TChat
-pip install -r requirements.txt
-python -m client.main init
-```
-
-## Deployment
-
-The relay can run on a Python ASGI host. Before public deployment, configure a persistent database, HTTPS/WSS, a strong secret, backups, rate limits, monitoring, and abuse controls. Do not deploy the SQLite development configuration to an ephemeral free instance and assume accounts will persist.
+A fingerprint prompt is not a bot detector. Use server-side rate limits, invite abuse controls, proof-of-work or privacy-preserving challenges where appropriate, and anomaly detection without collecting biometric data.
