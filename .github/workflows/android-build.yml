@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -48,10 +48,23 @@ jobs:
       - name: Build debug APK
         run: gradle -p android assembleDebug --no-daemon --stacktrace
 
-      - name: Upload debug APK
+      - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: WiNNER-TChat-debug-APK
           path: android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 7
+
+      - name: Publish APK to GitHub Releases
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: WiNNER TChat build ${{ github.run_number }}
+          body: |
+            Automated Android debug build of WiNNER TChat.
+
+            This is a testing build, not a production release. Review the project README and security notes before use.
+          files: android/app/build/outputs/apk/debug/*.apk
+          make_latest: true
