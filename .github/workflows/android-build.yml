@@ -4,14 +4,24 @@ on:
   push:
     branches: [main]
     paths:
-      - "android/**"
+      - "android/app/src/**"
+      - "android/*.gradle.kts"
+      - "android/gradle.properties"
+      - "android/settings.gradle.kts"
       - ".github/workflows/android-build.yml"
   pull_request:
     branches: [main]
     paths:
-      - "android/**"
+      - "android/app/src/**"
+      - "android/*.gradle.kts"
+      - "android/gradle.properties"
+      - "android/settings.gradle.kts"
       - ".github/workflows/android-build.yml"
   workflow_dispatch:
+
+concurrency:
+  group: android-compile-\${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
