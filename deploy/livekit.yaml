@@ -8,4 +8,4 @@ rtc:
   use_external_ip: true
 keys:
   # Replace both values with long random secrets; must match API environment.
-  devkey: devsecret-change-this-to-a-long-random-secret
+  REPLACE_WITH_RANDOM_LIVEKIT_KEY: REPLACE_WITH_RANDOM_LIVEKIT_SECRET
