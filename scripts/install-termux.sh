@@ -19,7 +19,7 @@ pkg install -y python libsodium clang make pkg-config curl
 
 echo "[2/4] نصب کتابخانه‌های Python..."
 python -m pip install --upgrade pip
-python -m pip install "PyNaCl>=1.5,<2" "httpx>=0.27,<1" "websockets>=13,<16"
+SODIUM_INSTALL=system python -m pip install "PyNaCl>=1.5,<2" "httpx>=0.27,<1" "websockets>=13,<16"
 
 echo "[3/4] دریافت فایل‌های کلاینت..."
 mkdir -p "$DEST/client"
