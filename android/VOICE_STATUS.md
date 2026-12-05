@@ -1,23 +1,25 @@
-# WiNNER TChat voice integration status
+# WiNNER TChat voice client status
 
-## Added in this commit
+## Source implementation in this revision
 
-- Pinned the native LiveKit Android SDK dependency (`io.livekit:livekit-android:2.31.0`).
-- Added the JitPack Maven repository required by the LiveKit Android SDK.
-- Declared Android's `RECORD_AUDIO` permission.
-- Added `VoiceRoomSession`, a small coroutine-based wrapper to join a LiveKit room, publish the microphone, mute/unmute, and disconnect.
+- Android screen accepts the HTTPS API base URL, a device bearer token, and a room ID.
+- It requests microphone permission at call time.
+- It requests a short-lived LiveKit participant token from POST /v1/rooms/{room_id}/voice-token.
+- It joins the returned LiveKit room, supports microphone mute/unmute, and disconnects.
+- LiveKit API credentials remain on the backend; they are never embedded in the Android source.
 
-## Still required before voice calls work for users
+## Current limitations
 
-1. A reachable LiveKit Cloud project or a public UDP-capable self-hosted LiveKit server. The phone-host API currently listens on `127.0.0.1:8000` and is not public.
-2. Configure `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, and `LIVEKIT_PUBLIC_URL` only on the backend host. Never embed the API secret in the Android app or public repository.
-3. Expose the backend safely over HTTPS/WSS so the app can request `/v1/rooms/{room_id}/voice-token` using its device bearer token.
-4. Add the Android UI flow for microphone permission, room selection/invite acceptance, token retrieval, call status, mute, and hang-up.
-5. Build and test on at least two physical Android devices and different networks, including microphone permission denial, reconnect, and call teardown.
-6. Configure background-call foreground-service behavior and notification controls before supporting calls while the app is backgrounded.
+This is a source-code integration step, not a finished consumer app and not a generated APK. The app still does not create/register device identities or accept invite codes in its UI. Until those accountless enrollment and invite flows are integrated, a user needs an already-enrolled device bearer token and room ID. The phone-host server is currently bound to 127.0.0.1:8000, so remote users cannot reach it until a secure public HTTPS/WSS endpoint is configured.
 
-## Important limitations
+The backend must be configured with LIVEKIT_API_KEY, LIVEKIT_API_SECRET, and LIVEKIT_PUBLIC_URL. Use a reachable LiveKit Cloud project or a UDP-capable self-hosted media server. The phone-host script does not install or run the LiveKit media server.
 
-This commit is an integration foundation, not a finished voice-chat feature. The current Android app does not yet enroll devices, accept invite codes, request LiveKit tokens, or expose call controls. The local phone-host mode does not start a LiveKit media server and cannot accept public callers. Do not distribute this build as a working messenger yet.
+Before distributing:
+1. Run Gradle sync and compile from source.
+2. Test a call between two physical devices on different networks.
+3. Add device enrollment and invite-code acceptance to the Android UI.
+4. Add foreground service/ongoing notification behavior for background calls.
+5. Add reconnect handling, network transitions, and permission-denied UX.
+6. Review authentication, rate limiting, and cryptographic design; current relay encryption is not a reviewed Signal-style protocol.
 
-LiveKit's Android SDK requires runtime microphone permission. The Android app must request it immediately before a user starts a voice session. The backend must mint short-lived participant tokens after verifying room membership.
+Do not publish this development client as production-ready.
