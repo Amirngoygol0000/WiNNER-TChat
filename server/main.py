@@ -5,8 +5,9 @@ import re
 import secrets
 import sqlite3
 import time
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Optional
+from typing import Iterator, Optional
 
 import jwt
 from fastapi import Depends, FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
@@ -15,7 +16,7 @@ from nacl.exceptions import BadSignatureError
 from nacl.signing import VerifyKey
 
 APP_DIR = Path(__file__).resolve().parent.parent
-DB_PATH = Path(os.getenv("DATABASE_PATH", str(APP_DIR / "data" / "users.db")))
+DB_PATH = Path(os.getenv("DATABASE_PATH", str(APP_DIR / "data" / "devices.db")))
 JWT_SECRET = os.getenv("JWT_SECRET", "")
 JWT_TTL_HOURS = int(os.getenv("JWT_TTL_HOURS", "720"))
 INVITE_TTL_SECONDS = 600
@@ -26,16 +27,24 @@ HEX_SIGNATURE = re.compile(r"^[0-9a-fA-F]{128}$")
 if len(JWT_SECRET) < 32:
     raise RuntimeError("Set JWT_SECRET to a random value of at least 32 characters")
 
-app = FastAPI(title="WiNNER TChat Relay", version="0.2.0")
+app = FastAPI(title="WiNNER TChat Relay", version="0.2.1")
 connections: dict[str, WebSocket] = {}
 
 
-def db() -> sqlite3.Connection:
+@contextmanager
+def db() -> Iterator[sqlite3.Connection]:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB_PATH, timeout=15)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys=ON")
-    return conn
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
 @app.on_event("startup")
@@ -101,8 +110,9 @@ def current_device(authorization: Optional[str] = Header(default=None)) -> str:
         raise HTTPException(status_code=401, detail="Device token required")
     device_id = token_device(authorization[7:])
     with db() as conn:
-        if conn.execute("SELECT 1 FROM devices WHERE device_id=?", (device_id,)).fetchone() is None:
-            raise HTTPException(status_code=401, detail="Unknown device")
+        exists = conn.execute("SELECT 1 FROM devices WHERE device_id=?", (device_id,)).fetchone()
+    if exists is None:
+        raise HTTPException(status_code=401, detail="Unknown device")
     return device_id
 
 
@@ -118,7 +128,7 @@ def device_public_keys(conn: sqlite3.Connection, device_id: str) -> dict:
 
 @app.get("/health")
 def health() -> dict:
-    return {"status": "ok", "service": "winner-tchat-relay", "version": "0.2.0"}
+    return {"status": "ok", "service": "winner-tchat-relay", "version": "0.2.1"}
 
 
 @app.post("/v1/devices", status_code=201)
@@ -235,7 +245,6 @@ async def websocket_relay(ws: WebSocket) -> None:
             if not isinstance(packet, dict) or packet.get("type") != "message":
                 await ws.send_json({"type": "error", "detail": "Unsupported packet"})
                 continue
-
             room_id = packet.get("room_id")
             ciphertext = packet.get("ciphertext")
             signature = packet.get("signature")
@@ -248,7 +257,6 @@ async def websocket_relay(ws: WebSocket) -> None:
             if not HEX_SIGNATURE.fullmatch(signature):
                 await ws.send_json({"type": "error", "detail": "Invalid signature"})
                 continue
-
             with db() as conn:
                 member = conn.execute(
                     "SELECT 1 FROM room_members WHERE room_id=? AND device_id=?",
@@ -262,7 +270,6 @@ async def websocket_relay(ws: WebSocket) -> None:
                     (room_id, device_id),
                 ).fetchall()
                 sender = device_public_keys(conn, device_id)
-
             signed_data = f"{room_id}:{ciphertext.lower()}".encode("ascii")
             try:
                 VerifyKey(bytes.fromhex(sender["signing_public_key"])).verify(
@@ -271,7 +278,6 @@ async def websocket_relay(ws: WebSocket) -> None:
             except (BadSignatureError, ValueError):
                 await ws.send_json({"type": "error", "detail": "Signature verification failed"})
                 continue
-
             delivered = 0
             for peer_row in peers:
                 peer_id = peer_row["device_id"]
@@ -290,7 +296,6 @@ async def websocket_relay(ws: WebSocket) -> None:
                     except Exception:
                         connections.pop(peer_id, None)
             await ws.send_json({"type": "sent", "delivered": delivered})
-
     except WebSocketDisconnect:
         pass
     except Exception:
