@@ -4,6 +4,7 @@ import android.content.Context
 import io.livekit.android.ConnectOptions
 import io.livekit.android.LiveKit
 import io.livekit.android.room.Room
+import kotlinx.coroutines.CancellationException
 import livekit.org.webrtc.PeerConnection
 
 /**
@@ -33,6 +34,7 @@ class VoiceRoomSession(context: Context) {
             connectWithPolicy(serverUrl, participantToken, relay = false)
             return false
         } catch (automaticError: Exception) {
+            if (automaticError is CancellationException) throw automaticError
             // A fresh Room avoids reusing a partially initialized peer connection.
             runCatching { room.disconnect() }
             room = LiveKit.create(appContext)
