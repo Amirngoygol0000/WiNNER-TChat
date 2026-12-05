@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: android-compile-\${{ github.ref }}
+  group: android-compile-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -28,7 +28,7 @@ permissions:
 
 jobs:
   compile:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Check out source
         uses: actions/checkout@v4
