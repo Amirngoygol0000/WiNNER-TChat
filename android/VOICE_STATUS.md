@@ -1,34 +1,35 @@
-# Android voice and chat status
+# 🎙️ وضعیت فنی چت و تماس صوتی اندروید
 
-This directory contains source code only. No APK is built or published by the source-check workflow.
+این پوشه فقط سورس کد را در بر دارد. گردش‌کار بررسی سورس، APK نمی‌سازد و منتشر نمی‌کند.
 
-## Current source flow
+## 🧩 مسیر فعلی سورس
 
-- Device identity is generated locally with X25519 and Ed25519 keys.
-- Private keys and the device bearer token are encrypted at rest with an Android Keystore AES-GCM key.
-- The app can enroll a device against an HTTPS API endpoint.
-- A user can create a room and share its short-lived invite code, or join with a code.
-- The chat screen connects to the backend WebSocket and sends recipient-specific NaCl Box ciphertexts.
-- Ed25519 signatures are checked against the room-membership key list before received messages are decrypted.
-- The voice screen requests a short-lived LiveKit participant token from the backend; API key/secret remain server-side.
-- Voice networking offers an automatic ICE mode (UDP and TCP candidates enabled) and an optional relay-only diagnostic mode.
+- هویت دستگاه به‌صورت محلی با کلیدهای X25519 و Ed25519 ساخته می‌شود.
+- کلیدهای خصوصی و توکن دستگاه در حالت ذخیره با کلید AES-GCM در Android Keystore رمزگذاری می‌شوند.
+- برنامه می‌تواند دستگاه را در یک API با HTTPS ثبت کند.
+- کاربر می‌تواند اتاق بسازد و کد دعوت کوتاه‌عمر را به اشتراک بگذارد یا با کد وارد اتاق شود.
+- صفحهٔ چت به WebSocket سرور متصل می‌شود و پاکت‌های رمزگذاری‌شدهٔ NaCl Box مخصوص هر گیرنده را ارسال می‌کند.
+- امضای Ed25519 پیام دریافتی با کلید ثبت‌شدهٔ اعضای اتاق بررسی می‌شود.
+- صفحهٔ تماس صوتی از API توکن کوتاه‌عمر شرکت‌کنندهٔ LiveKit می‌گیرد؛ کلید و رمز API در سمت سرور باقی می‌مانند.
+- تنظیم شبکهٔ صوتی شامل حالت ICE خودکار (نامزدهای UDP و TCP فعال) و حالت تشخیصی فقط Relay است.
 
-## Voice network behavior
+## 🌐 رفتار شبکهٔ صوتی
 
-- Automatic mode is the recommended default. WebRTC gathers the ICE candidates provided by the network and media server; UDP is generally preferred, while TCP candidates remain enabled. Actual path selection is negotiated at runtime and cannot be guaranteed by the app.
-- If automatic connection fails, the client makes one additional attempt using relay-only ICE. This retry succeeds only when the media service supplies reachable TURN candidates; it does not create or provide a TURN service.
-- Relay-only mode restricts ICE to relay candidates. It requires a TURN service to be configured and reachable on the media server. It does not force TURN/TLS specifically; the TURN URLs and transports supplied by the server determine whether UDP or TLS relaying is available.
-- An automatic-to-relay retry is attempted once after an automatic connection error. Authentication errors and unreachable signaling endpoints may also trigger this extra attempt; the retry is bounded and does not loop.
-- The Android SDK does not expose a simple TCP-only switch through `ConnectOptions`. Therefore this source does not claim to force TCP or guarantee that a given Iranian mobile/VPN route will work.
-- For restrictive networks, a production deployment needs a reachable media service with correctly configured TURN/TLS on TCP 443 and a real two-device test on Rightel, both with and without VPN.
+- حالت خودکار، گزینهٔ پیشنهادی اولیه است. WebRTC نامزدهای ICE فراهم‌شده از سوی شبکه و سرور رسانه را جمع‌آوری می‌کند؛ معمولاً UDP ترجیح داده می‌شود و نامزدهای TCP نیز فعال هستند. انتخاب مسیر در زمان مذاکره انجام می‌شود و برنامه نمی‌تواند آن را تضمین کند.
+- اگر اتصال خودکار شکست بخورد، کلاینت یک بار دیگر با ICE فقط Relay تلاش می‌کند. این تلاش فقط وقتی موفق می‌شود که سرویس رسانه نامزدهای TURN قابل‌دسترسی ارائه کند؛ این گزینه خودش سرویس TURN ایجاد نمی‌کند.
+- حالت فقط Relay، ICE را به نامزدهای رله محدود می‌کند. این حالت به TURN پیکربندی‌شده و قابل‌دسترسی روی سرور رسانه نیاز دارد. این تنظیم به‌تنهایی TURN/TLS را اجباری نمی‌کند؛ URLها و انتقال‌های ارائه‌شده از سمت سرور تعیین می‌کنند که رلهٔ UDP یا TLS در دسترس است یا نه.
+- پس از خطای اتصال خودکار، فقط یک تلاش جایگزین انجام می‌شود. خطای احراز هویت یا در دسترس نبودن نقطهٔ سیگنال‌دهی نیز ممکن است این تلاش را فعال کند؛ حلقهٔ بی‌پایان وجود ندارد.
+- SDK اندروید از طریق ConnectOptions یک کلید سادهٔ «فقط TCP» ارائه نمی‌کند؛ بنابراین این سورس ادعا نمی‌کند TCP را اجباری می‌کند یا کارکرد روی مسیرهای خاص اپراتورهای ایرانی/VPN را تضمین می‌کند.
+- برای شبکه‌های محدودکننده، استقرار عملیاتی به سرویس رسانه‌ای قابل‌دسترسی با TURN/TLS درست‌پیکربندی‌شده روی TCP 443 و آزمایش واقعی دو دستگاه با رایتل، با VPN و بدون VPN نیاز دارد.
 
-## Important limits
+## ⚠️ محدودیت‌های مهم
 
-- The Android source has not yet passed a successful CI compile or a real-device test.
-- The phone-host API currently binds to localhost only. It is not a public HTTPS/WSS endpoint.
-- A separate reachable LiveKit media service and its credentials are required for real voice calls. The repository's deployment template is not deployed.
-- Text delivery is live-only: there is no durable message history, offline queue, or push notification support yet.
-- The current static-key Box design is not a Signal protocol and has no Double Ratchet, forward secrecy, or post-compromise security. It has not had an independent security audit.
-- Background voice service, reconnect UX, account/device recovery, and robust key verification are not implemented.
+- سورس اندروید هنوز کامپایل موفق CI یا آزمایش واقعی دستگاه را با موفقیت تأیید نکرده است.
+- API میزبان گوشی فعلاً فقط روی localhost گوش می‌دهد و درگاه عمومی HTTPS/WSS نیست.
+- برای تماس صوتی واقعی، سرویس رسانه‌ای LiveKit جداگانه و قابل‌دسترسی و اعتبارنامه‌های آن لازم است. قالب استقرار مخزن هنوز مستقر نشده است.
+- تحویل متن فقط زنده است: تاریخچهٔ دائمی پیام، صف آفلاین و اعلان پوش وجود ندارد.
+- طراحی فعلی Box با کلید ثابت، پروتکل Signal نیست و Double Ratchet، محرمانگی پیش‌رونده یا امنیت پس از نفوذ ندارد؛ ممیزی مستقل هم نشده است.
+- سرویس صوتی پس‌زمینه، تجربهٔ اتصال مجدد، بازیابی دستگاه و تأیید قوی کلیدها هنوز پیاده‌سازی نشده‌اند.
+- استیکرهای تصویری هنوز در کلاینت پیاده‌سازی و آزمایش نشده‌اند.
 
-Do not use this prototype for sensitive communications until the protocol and implementation receive independent security review.
+برای گفتگوهای حساس تا زمان بازبینی مستقل پروتکل و پیاده‌سازی از این نمونه استفاده نکنید.

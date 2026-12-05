@@ -1,51 +1,86 @@
-# WiNNER TChat
+<div align="center">
 
-A no-phone/no-email messenger prototype with a Termux CLI client, FastAPI relay, group invite codes, and a self-hosted LiveKit voice-service template.
+# 🇮🇷 WiNNER TChat
 
-> **Prototype only.** This project is not production-ready or independently security-audited. Do not use it for sensitive conversations.
+### پیام‌رسان آزمایشی برای جامعهٔ کاربران ایرانی
 
-## Termux quick install
+💬 گفت‌وگوی متنی · 🎙️ تماس صوتی در حال توسعه · 🔐 هویت مبتنی بر دستگاه · 📱 میزبانی روی گوشی
 
-Run inside Termux:
+**زبان:** فارسی | [English](README.en.md)
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/Amirngoygol0000/WiNNER-TChat/main/scripts/install-termux.sh | bash
-```
+</div>
 
-Then start the client:
+> ⚠️ **وضعیت پروژه: نمونهٔ توسعه‌ای (Prototype).** این پروژه هنوز آمادهٔ استفادهٔ عمومی نیست و ممیزی امنیتی مستقل نشده است. برای گفتگوهای حساس از آن استفاده نکنید.
 
-```bash
-tchat
-```
+## 🇮🇷 مخاطبان پروژه
 
-The first launch asks for the server URL and creates a device identity. A private invite code can be created and accepted from the menu. The installer uses Python, libsodium, PyNaCl, HTTPX, and websockets.
+WiNNER TChat با تمرکز بر جامعهٔ کاربران ایرانی و شرایط اتصال اینترنت در ایران توسعه داده می‌شود. هدف، فراهم‌کردن تجربه‌ای ساده برای کاربران داخل ایران است: نصب برنامه، واردکردن کد دعوت و ورود به اتاق گفتگو.
 
-## What is included
+این عبارت مشخص‌کنندهٔ جامعهٔ هدف پروژه است؛ در نسخهٔ فعلی **محدودسازی فنی بر اساس کشور یا IP پیاده‌سازی نشده است** و VPN یا تغییر مسیر اینترنت می‌تواند محل ظاهری اتصال را تغییر دهد.
 
-- Device enrollment with public keys; no phone number, email, username, or account password.
-- Local identity encrypted with a passphrase.
-- One-use invite codes with a 10-minute expiry.
-- Direct and group rooms (default maximum 16 devices).
-- Per-recipient encrypted message envelopes and signed WebSocket relay.
-- Server-issued, room-scoped LiveKit token endpoint.
-- Docker Compose template for a single-node API + LiveKit + Caddy deployment.
-- Automated backend tests and Android debug-build workflow.
+## ✨ قابلیت‌های موجود در کد
 
-## Important limitations
+- 🪪 ساخت هویت دستگاه بدون شماره تلفن، ایمیل یا گذرواژهٔ حساب.
+- 🔑 نگهداری کلیدهای خصوصی و توکن دستگاه در Android Keystore در کلاینت اندروید.
+- 🎟️ کد دعوت یک‌بارمصرف با اعتبار ۱۰ دقیقه.
+- 👥 اتاق مستقیم و گروهی؛ سقف پیش‌فرض ۱۶ دستگاه.
+- 💬 ارسال پیام رمزگذاری‌شده برای هر گیرنده از طریق WebSocket.
+- 🎙️ مسیر اولیهٔ اتصال صوتی LiveKit در کد اندروید؛ وابسته به سرور رسانه‌ای قابل‌دسترسی و تنظیمات شبکه.
+- 📱 اسکریپت اجرای میزبان API روی گوشی اندرویدی با Termux.
 
-- The Termux client is an early prototype. It is not a full Android app.
-- No public cloud VM, DNS name, TLS endpoint, or LiveKit server has been provisioned by this repository.
-- Text relay only delivers to online members; offline storage and push notifications are not implemented.
-- The current cryptography is not a reviewed Signal-style protocol. It has no Double Ratchet, forward secrecy, post-compromise security, robust key verification/recovery, or independent audit. Do not describe it as production-grade end-to-end encryption.
-- Voice token generation exists, but no Termux voice client or media end-to-end encryption/key management is implemented.
-- The Termux client does not use biometrics; the local identity is passphrase-protected. No biometric data is uploaded.
-- Public-launch abuse controls, rate limits, moderation, monitoring, and incident response remain incomplete.
-- The Android project is an early UI/biometric demonstration, not a connected chat app; no release APK is promised by this repository.
+## 🚀 اجرای میزبان روی گوشی
 
-## Self-hosting
+در Termux اجرا کنید:
 
-See `deploy/ORACLE_FREE_VM.md`. Deployment requires an operator to provision a VM, DNS, firewall, TLS, backups, and unique secrets. Free-tier capacity and terms are controlled by the hosting provider.
+~~~bash
+pkg install -y curl && curl -fsSL https://raw.githubusercontent.com/Amirngoygol0000/WiNNER-TChat/main/scripts/install-phone-host.sh | bash
+~~~
 
-## Security reporting
+بررسی وضعیت:
 
-See [SECURITY.md](SECURITY.md). Please do not report private vulnerabilities in public issues.
+~~~bash
+tchat-host status
+~~~
+
+**توجه:** این دستور API را روی 127.0.0.1:8000 اجرا می‌کند. به‌تنهایی دسترسی اینترنتی برای دوستان ایجاد نمی‌کند. پورت 8000 را مستقیماً روی اینترنت منتشر نکنید.
+
+## 🧪 وضعیت فعلی و محدودیت‌ها
+
+- 🛠️ کلاینت اندروید و مسیرهای چت/دعوت/صوت هنوز نیازمند کامپایل موفق و آزمایش واقعی روی چند دستگاه هستند.
+- 🌐 هنوز در این مخزن آدرس عمومی HTTPS/WSS یا درگاه اینترنتی پایدار برای میزبان گوشی پیکربندی نشده است.
+- 🎧 سرور LiveKit و TURN عمومی در حال حاضر مستقر نشده‌اند؛ بنابراین تماس صوتی اینترنتی برای همهٔ شبکه‌ها تضمین‌شده نیست.
+- 📨 تحویل پیام در نسخهٔ فعلی فقط به اعضای آنلاین انجام می‌شود؛ تاریخچهٔ دائمی، صف آفلاین و اعلان پوش هنوز تکمیل نشده‌اند.
+- 🔐 رمزنگاری فعلی یک پروتکل بررسی‌شدهٔ Signal نیست؛ Double Ratchet، محرمانگی پیش‌رونده، امنیت پس از نفوذ و ممیزی مستقل ندارد.
+- 🧰 کنترل سوءاستفاده، محدودیت نرخ، مدیریت گزارش‌ها و فرایند پاسخ به رخداد برای انتشار عمومی کامل نشده‌اند.
+- 🧩 استیکرهای تصویری و بستهٔ استیکر درون‌برنامه‌ای هنوز قابلیت تأییدشدهٔ نسخهٔ فعلی نیستند؛ ایموجی‌های README صرفاً برای معرفی و واکنش‌های متنی‌اند.
+
+## 🗺️ مسیر توسعه
+
+1. پایدارسازی Phone Host روی گوشی و مدیریت اجرای پس‌زمینه.
+2. طراحی درگاه HTTPS/WSS امن و قابل‌دسترسی برای کاربران داخل ایران، بدون نیاز به نصب ابزار جانبی توسط آن‌ها.
+3. تکمیل پیام‌رسانی، ذخیره‌سازی و بازیابی پیام‌ها.
+4. تکمیل تماس WebRTC و مسیر جایگزین TURN، سپس آزمایش با اپراتورهای مختلف.
+5. افزودن استیکرهای واقعی و واکنش‌های درون‌برنامه‌ای پس از تثبیت کلاینت.
+6. ساخت و انتشار APK فقط پس از موفقیت کامپایل و آزمون‌های واقعی.
+
+## 📚 راهنماها
+
+- [میزبانی روی گوشی با Termux](PHONE_HOST_TERMUX.md)
+- [راهنمای کلاینت اندروید](android/README.md)
+- [وضعیت فنی چت و تماس صوتی](android/VOICE_STATUS.md)
+- [وضعیت امنیتی](SECURITY.md)
+- [قالب استقرار روی سرور لینوکس](deploy/ORACLE_FREE_VM.md)
+
+## 🛡️ گزارش آسیب‌پذیری
+
+برای گزارش خصوصی مشکلات امنیتی، راهنمای [SECURITY.md](SECURITY.md) را بخوانید. لطفاً جزئیات آسیب‌پذیری‌های خصوصی را در Issue عمومی منتشر نکنید.
+
+---
+
+<div align="center">
+
+**ساخته‌شده با تمرکز بر کاربران ایرانی 🇮🇷**
+
+💬 ارتباط ساده‌تر · 🎙️ صدای شفاف‌تر · 🔐 حریم خصوصی مسئولانه
+
+</div>

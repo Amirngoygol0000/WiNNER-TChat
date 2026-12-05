@@ -1,54 +1,57 @@
-# Self-hosted WiNNER TChat + LiveKit deployment
+# 🖥️ قالب استقرار WiNNER TChat و LiveKit روی سرور لینوکس
 
-This is a deployment template, not an already-provisioned server. It runs the FastAPI relay, LiveKit media server, and Caddy TLS reverse proxy on one Linux VM. The Android app receives a `wss://` LiveKit URL from the authenticated backend token endpoint.
+این فایل یک **قالب استقرار** است، نه سروری که از قبل ساخته یا فعال شده باشد. این روش، رلهٔ FastAPI، سرور رسانه‌ای LiveKit و پراکسی TLS مربوط به Caddy را روی یک ماشین مجازی لینوکس اجرا می‌کند.
 
-## Requirements
+> ⚠️ این مسیر برای هدف فعلی «میزبانی رایگان روی گوشی» ضروری نیست. به ماشین مجازی عمومی، دامنه، DNS و تنظیم فایروال نیاز دارد؛ بنابراین تا زمانی که این پیش‌نیازها بدون پرداخت و با شرایط قابل‌استفاده فراهم نشده‌اند، آن را مسیر اجرایی پروژه در نظر نگیرید.
 
-- A Linux VM with a public IPv4 address and Docker Engine + Compose plugin.
-- Two DNS A records pointing to that VM: `API_DOMAIN` and `VOICE_DOMAIN`.
-- Inbound TCP 80, 443, and 7881; inbound UDP 7882. Outbound internet access is needed for TLS certificate issuance and public-IP discovery.
-- A domain and DNS control. The VM and domain are not created by this repository.
-- If the service is operated through an account requiring an adult account holder, an adult must own and manage that account and accept its terms.
+## 📋 پیش‌نیازها
 
-LiveKit's signaling endpoint is proxied by Caddy over TLS. WebRTC audio media uses UDP 7882 directly; it does not travel through an HTTP tunnel or ordinary HTTP reverse proxy. TCP 7881 is the LiveKit ICE/TCP fallback. If UDP is blocked by a participant's network, calls may fail unless a TURN service is configured separately.
+- ماشین مجازی لینوکس با IPv4 عمومی و Docker Engine به‌همراه افزونهٔ Compose.
+- دو رکورد DNS از نوع A که به ماشین مجازی اشاره کنند: API_DOMAIN و VOICE_DOMAIN.
+- ورودی TCP روی درگاه‌های 80، 443 و 7881؛ ورودی UDP روی 7882.
+- دسترسی اینترنت خروجی برای صدور گواهی TLS و شناسایی IP عمومی.
+- دامنه و امکان مدیریت DNS. این مخزن ماشین مجازی یا دامنه ایجاد نمی‌کند.
+- هر سرویس میزبانی باید از نظر شرایط استفاده، سن مجاز، دسترسی منطقه‌ای و نیاز به روش پرداخت بررسی شود. این مخزن هیچ حسابی ایجاد نمی‌کند و هیچ سرویس رایگانی را تضمین نمی‌کند.
 
-## Configure
+نقطهٔ سیگنال‌دهی LiveKit از طریق Caddy و TLS پراکسی می‌شود. صدای WebRTC از UDP 7882 به‌صورت مستقیم منتقل می‌شود و از تونل HTTP یا پراکسی معمولی HTTP عبور نمی‌کند. TCP 7881 مسیر جایگزین ICE/TCP مربوط به LiveKit است. اگر UDP شبکهٔ کاربر مسدود باشد، تماس ممکن است شکست بخورد؛ مگر اینکه سرویس TURN جداگانه پیکربندی شده باشد.
 
-1. Clone the repository on the VM and enter its directory.
-2. Create a root `.env` file (never commit it) with these values:
+## ⚙️ پیکربندی
 
-   ```dotenv
-   API_DOMAIN=api.example.com
-   VOICE_DOMAIN=voice.example.com
-   JWT_SECRET=REPLACE_WITH_AT_LEAST_32_RANDOM_CHARACTERS
-   LIVEKIT_API_KEY=REPLACE_WITH_RANDOM_KEY
-   LIVEKIT_API_SECRET=REPLACE_WITH_RANDOM_SECRET
-   ```
+1. مخزن را روی ماشین مجازی دریافت و وارد پوشهٔ آن شوید.
+2. یک فایل ریشه با نام .env بسازید (هرگز آن را commit نکنید) و مقادیر زیر را قرار دهید:
 
-3. Generate unique random secrets locally, for example with `openssl rand -hex 32`. Do not send the secret values in chat or put them in GitHub. Use the same LiveKit key and secret in `deploy/livekit.yaml` under `keys:` and in the root `.env` as `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET`.
-4. Replace the example domains with the two DNS names that point to the VM. The app's backend URL is `https://API_DOMAIN`; the backend returns `wss://VOICE_DOMAIN` to Android.
-5. Open the firewall ports listed above in both the VM firewall and the provider's network firewall.
-6. Start the stack:
+~~~dotenv
+API_DOMAIN=api.example.com
+VOICE_DOMAIN=voice.example.com
+JWT_SECRET=REPLACE_WITH_AT_LEAST_32_RANDOM_CHARACTERS
+LIVEKIT_API_KEY=REPLACE_WITH_RANDOM_KEY
+LIVEKIT_API_SECRET=REPLACE_WITH_RANDOM_SECRET
+~~~
 
-   ```bash
-   docker compose --env-file .env -f deploy/compose.yaml up -d --build
-   ```
+3. مقادیر محرمانهٔ تصادفی و یکتا را به‌صورت محلی تولید کنید؛ برای نمونه با openssl rand -hex 32. مقادیر محرمانه را در گفتگو ارسال نکنید و در GitHub قرار ندهید. کلید و رمز LiveKit باید در deploy/livekit.yaml و فایل ریشهٔ .env یکسان باشند.
+4. دامنه‌های نمونه را با دو نام DNS واقعی که به ماشین مجازی اشاره می‌کنند جایگزین کنید. آدرس Backend برنامه https://API_DOMAIN است و Backend آدرس wss://VOICE_DOMAIN را به اندروید برمی‌گرداند.
+5. درگاه‌های فهرست‌شده را هم در فایروال ماشین مجازی و هم در فایروال شبکهٔ ارائه‌دهنده باز کنید.
+6. سرویس‌ها را اجرا کنید:
 
-7. Check logs and the API health endpoint:
+~~~bash
+docker compose --env-file .env -f deploy/compose.yaml up -d --build
+~~~
 
-   ```bash
-   docker compose --env-file .env -f deploy/compose.yaml logs -f
-   curl -fsS https://API_DOMAIN/health
-   ```
+7. گزارش‌ها و سلامت API را بررسی کنید:
 
-8. In the Android app, set the server URL to `https://API_DOMAIN`, enroll a device, create a room, and invite another device. Both devices must join the same room before starting voice.
+~~~bash
+docker compose --env-file .env -f deploy/compose.yaml logs -f
+curl -fsS https://API_DOMAIN/health
+~~~
 
-## Important
+8. در برنامهٔ اندروید، آدرس سرور را روی https://API_DOMAIN قرار دهید، دستگاه را ثبت کنید، اتاق بسازید و دستگاه دوم را دعوت کنید. هر دو دستگاه باید پیش از شروع تماس صوتی وارد یک اتاق شوند.
 
-- The existing Android app source has not yet passed a confirmed successful CI compile or two-device voice test. This deployment does not prove the Android client is ready.
-- Do not expose LiveKit API secrets to Android clients. The backend signs short-lived participant tokens after checking room membership.
-- Keep `.env`, database backups, and generated secrets private. Rotate credentials if they are exposed.
-- The single-node SQLite/API setup is suitable only for a small pilot, not a scalable public service. Back up the `tchat_data` volume.
-- The current phone-host mode listens on `127.0.0.1:8000` and is not a public HTTPS service. It cannot replace this public API endpoint by itself.
-- This repository does not configure TURN. Some restrictive networks will need a separately deployed TURN/TLS relay and matching client/network configuration.
-- The app's current voice implementation is foreground-only and has not been verified against real devices. Background calling, reconnect behavior, and call lifecycle notifications still need implementation and testing.
+## ⚠️ نکات مهم
+
+- سورس اندروید هنوز کامپایل موفق CI یا آزمون صوتی دو دستگاه را با نتیجهٔ تأییدشده ندارد.
+- کلیدهای محرمانهٔ LiveKit را در اختیار کلاینت اندروید قرار ندهید. Backend پس از بررسی عضویت اتاق، توکن کوتاه‌عمر صادر می‌کند.
+- فایل .env، نسخه‌های پشتیبان پایگاه داده و کلیدهای تولیدشده را خصوصی نگه دارید. در صورت افشا، اعتبارنامه‌ها را عوض کنید.
+- راه‌اندازی تک‌گره‌ای SQLite/API فقط برای آزمایش محدود مناسب است، نه سرویس عمومی مقیاس‌پذیر. از volume با نام tchat_data نسخهٔ پشتیبان تهیه کنید.
+- حالت Phone Host فعلی روی 127.0.0.1:8000 گوش می‌دهد و سرویس HTTPS عمومی نیست؛ به‌تنهایی جایگزین API عمومی این راهنما نمی‌شود.
+- این مخزن TURN را پیکربندی نمی‌کند. بعضی شبکه‌های محدودکننده به رلهٔ جداگانهٔ TURN/TLS و تنظیمات هماهنگ سمت کلاینت نیاز دارند.
+- پیاده‌سازی فعلی تماس در پیش‌زمینه است و روی دستگاه‌های واقعی تأیید نشده. تماس پس‌زمینه، اتصال مجدد و اعلان‌های چرخهٔ تماس هنوز نیازمند توسعه و آزمایش‌اند.

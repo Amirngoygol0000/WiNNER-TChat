@@ -1,42 +1,48 @@
-# Hosting the WiNNER TChat API on an Android phone (Termux)
+# 📱 میزبانی API پیام‌رسان WiNNER TChat روی گوشی اندرویدی (Termux)
 
-This is an optional **local phone-host mode** for the existing FastAPI relay. It is not a complete public messenger deployment.
+این حالت، یک گزینهٔ **میزبانی محلی روی گوشی** برای API مبتنی بر FastAPI است؛ استقرار کامل و عمومی پیام‌رسان نیست.
 
-## One-command install
+## 🚀 نصب با یک دستور
 
-Inside Termux:
+در Termux اجرا کنید:
 
-```bash
+~~~bash
 pkg install -y curl && curl -fsSL https://raw.githubusercontent.com/Amirngoygol0000/WiNNER-TChat/main/scripts/install-phone-host.sh | bash
-```
+~~~
 
-Useful commands:
+دستورهای کاربردی:
 
-```bash
+~~~bash
 tchat-host status
 tchat-host logs
 tchat-host restart
 tchat-host stop
-```
+~~~
 
-The API binds to `127.0.0.1:8000` intentionally. Do not change it to `0.0.0.0` or expose port 8000 directly to the internet: this runner does not configure public TLS, firewalling, or a secure public tunnel.
+API عمداً فقط روی 127.0.0.1:8000 گوش می‌دهد. آن را به 0.0.0.0 تغییر ندهید و پورت 8000 را مستقیم در اینترنت منتشر نکنید؛ این اجراکننده TLS عمومی، فایروال یا تونل عمومی امن را پیکربندی نمی‌کند.
 
-## Optional startup after reboot
+## 🔁 اجرای خودکار پس از راه‌اندازی مجدد (اختیاری)
 
-1. Install the official Termux:Boot add-on from the same trusted source as Termux.
-2. Open Termux:Boot once so Android registers it.
-3. In Termux run:
+1. افزونهٔ رسمی Termux:Boot را از همان منبع معتبر Termux نصب کنید.
+2. یک بار Termux:Boot را باز کنید تا اندروید آن را ثبت کند.
+3. در Termux اجرا کنید:
 
-```bash
+~~~bash
 tchat-host enable-boot
-```
+~~~
 
-4. In Android settings, allow Termux and Termux:Boot to run in the background and set battery use to unrestricted if the device offers that option. HyperOS may still stop background work; no phone can guarantee 24/7 uptime under all network, battery, thermal, and OS conditions.
+4. در تنظیمات اندروید، اجازهٔ فعالیت پس‌زمینه را برای Termux و Termux:Boot فعال کنید و اگر گزینه‌ای وجود دارد، محدودیت باتری را بردارید.
 
-## Important feature boundary
+HyperOS همچنان ممکن است پردازش پس‌زمینه را متوقف کند. هیچ گوشی‌ای در همهٔ شرایط شبکه، باتری، دما و سیستم‌عامل، فعالیت ۲۴ساعته را تضمین نمی‌کند.
 
-This runner starts only the FastAPI registration/invite/room/WebSocket relay on the phone. It does **not** make the API reachable to other people on the internet. A public HTTPS endpoint or a properly configured secure tunnel is still required. It also does **not** run the LiveKit media server: real-time voice needs a publicly reachable UDP media path (or a suitable managed voice service). A normal HTTP-only free shared host or HTTP tunnel is not enough for LiveKit UDP media.
+## ⚠️ مرز قابلیت‌ها
 
-The existing Android app is still a biometric UI scaffold, not a connected chat/voice client. The Termux client can use the existing text relay after a public server URL is available, but this phone-host script alone does not provide a ready-to-use invite-and-voice app.
+این اجراکننده فقط API ثبت دستگاه، دعوت، اتاق و رلهٔ WebSocket را روی گوشی اجرا می‌کند. **گوشی را از اینترنت عمومی قابل‌دسترسی نمی‌کند.** برای دسترسی کاربران دیگر، هنوز به یک درگاه HTTPS عمومی یا تونل امنِ درست‌پیکربندی‌شده نیاز است.
 
-Do not use this prototype for sensitive conversations: its cryptographic design has not been independently audited and does not implement a Signal-style Double Ratchet/forward secrecy.
+این اسکریپت سرور رسانه‌ای LiveKit را اجرا نمی‌کند. تماس صوتی واقعی به مسیر رسانه‌ای UDP قابل‌دسترسی یا سرویس صوتی مناسب نیاز دارد. هاست اشتراکی HTTP یا تونل معمولی HTTP به‌تنهایی جایگزین رسانهٔ UDP در LiveKit نیست.
+
+برنامهٔ اندروید و مسیرهای چت/صوت هنوز به کامپایل موفق و آزمایش واقعی نیاز دارند. اجرای این اسکریپت به‌تنهایی یک پیام‌رسان آمادهٔ استفاده با دعوت و تماس صوتی فراهم نمی‌کند.
+
+## 🔐 هشدار امنیتی
+
+این نمونه هنوز ممیزی امنیتی مستقل نشده و پروتکل Signal/Double Ratchet یا محرمانگی پیش‌رونده را پیاده‌سازی نمی‌کند. برای گفتگوهای حساس از آن استفاده نکنید.

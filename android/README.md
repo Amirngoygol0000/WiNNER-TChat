@@ -1,17 +1,17 @@
-# WiNNER TChat Android source
+# 📱 راهنمای سورس اندروید WiNNER TChat
 
-Early native Android client source. No APK is generated or published by this repository update.
+این پوشه شامل سورس کلاینت بومی اندروید است. در این به‌روزرسانی APK ساخته یا منتشر نمی‌شود.
 
-## Open and build from source
+## 🧰 بازکردن و ساخت از سورس
 
-1. Open android/ in Android Studio with JDK 17 and Android SDK Platform 35.
-2. Let Gradle sync resolve dependencies.
-3. Run the app on Android 8.0+.
+1. پوشهٔ android/ را در Android Studio با JDK 17 و Android SDK Platform 35 باز کنید.
+2. صبر کنید Gradle وابستگی‌ها را همگام‌سازی کند.
+3. برنامه را روی Android 8.0 یا بالاتر اجرا کنید.
 
-The current development screen can join a LiveKit voice room when supplied with an HTTPS backend URL, a valid device bearer token, and a room ID. It requests microphone permission, obtains a short-lived LiveKit token from the backend, and provides mute and hang-up controls.
+سورس فعلی شامل ساخت هویت دستگاه، ثبت در API با HTTPS، ساخت اتاق و کد دعوت، پذیرش کد دعوت، چت متنی از طریق WebSocket و مسیر اولیهٔ اتصال به اتاق صوتی LiveKit است. برای تماس صوتی، اجازهٔ میکروفون، URL معتبر سرویس رسانه‌ای و توکن کوتاه‌عمر صادرشده از API لازم است.
 
-## Not yet a complete end-user messenger
+## ⚠️ وضعیت آماده‌بودن
 
-Device registration, invite-code acceptance, automatic session setup, text chat UI, and public server configuration are not yet integrated in this Android screen. The phone host is local-only until a secure public endpoint is configured. See VOICE_STATUS.md for deployment requirements and limitations.
+این سورس هنوز تأییدیهٔ کامپایل موفق CI و آزمون واقعی دو دستگاه را ندارد. میزبان گوشی در حالت فعلی فقط روی localhost اجرا می‌شود تا زمانی که درگاه عمومی امنی پیکربندی شود. جزئیات شبکه و محدودیت‌های تماس در [VOICE_STATUS.md](VOICE_STATUS.md) آمده است.
 
-No APK is built, signed, or released as part of this source-only update.
+تا پیش از موفقیت کامپایل، اتصال دو دستگاه و آزمایش تماس روی شبکه‌های واقعی، APK انتشار عمومی محسوب نمی‌شود.

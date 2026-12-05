@@ -1,20 +1,27 @@
-# Security status
+# 🛡️ وضعیت امنیتی
 
-This repository is a development prototype, not an audited secure messenger. Do not use it for sensitive conversations or treat it as production-ready.
+این مخزن یک نمونهٔ توسعه‌ای است، نه پیام‌رسان امنِ ممیزی‌شده. برای گفتگوهای حساس از آن استفاده نکنید و آن را آمادهٔ انتشار عمومی تلقی نکنید.
 
-## Identity and privacy
-- A device enrolls a random device ID and public keys; no phone/email/password is required.
-- The server stores device identifiers and public keys. This is pseudonymous device identity, not zero server-side identity.
-- Android biometrics must remain local and may only unlock a local key. Never upload biometric templates or authentication results.
+## 🪪 هویت و حریم خصوصی
 
-## Text and voice
-- WebSocket messages are signed and relayed to room members. Signatures provide authenticity/integrity, not confidentiality.
-- Do not claim end-to-end encryption until a reviewed ratcheting protocol, authenticated key verification, key rotation/revocation, and recovery design are implemented and independently audited.
-- LiveKit access tokens are short-lived and room-scoped. The current integration does not configure media E2EE or distribute media keys; voice must not be marketed as end-to-end encrypted.
+- دستگاه با شناسهٔ تصادفی و کلیدهای عمومی ثبت می‌شود؛ شماره تلفن، ایمیل یا گذرواژهٔ حساب لازم نیست.
+- سرور شناسهٔ دستگاه و کلیدهای عمومی را نگه می‌دارد. این هویت مستعار است، نه ناشناس‌بودن کامل در برابر سرور.
+- اثرانگشت یا دادهٔ زیست‌سنجی باید فقط روی دستگاه بماند و صرفاً برای بازکردن کلید محلی استفاده شود. هرگز الگوی زیست‌سنجی یا نتیجهٔ احراز هویت را بارگذاری نکنید.
 
-## Deployment
-- Keep `JWT_SECRET`, LiveKit API key, and LiveKit API secret out of source control.
-- Use HTTPS/WSS with valid TLS certificates.
-- Use a persistent disk for SQLite and back it up. Run one API instance only with SQLite.
-- Expose only required ports. WebRTC requires UDP media ports; configure cloud and host firewalls consistently.
-- Add rate limiting, invite abuse controls, revocation, monitoring, and an incident-response process before public launch.
+## 💬 پیام و 🎙️ صدا
+
+- پیام‌های WebSocket امضا می‌شوند و به اعضای اتاق رله می‌شوند. امضا اصالت و یکپارچگی را فراهم می‌کند، نه محرمانگی.
+- تا زمانی که پروتکل ratcheting بررسی‌شده، تأیید هویت کلیدها، چرخش/لغو کلید و طراحی بازیابی پیاده‌سازی و ممیزی مستقل نشده‌اند، ادعای رمزنگاری سرتاسریِ کامل نکنید.
+- توکن‌های LiveKit کوتاه‌عمر و محدود به اتاق هستند. یکپارچه‌سازی فعلی رمزنگاری سرتاسری رسانه یا توزیع کلیدهای رسانه را پیکربندی نمی‌کند؛ بنابراین تماس صوتی نباید رمزنگاری سرتاسری معرفی شود.
+
+## 🌐 استقرار
+
+- مقادیر JWT_SECRET، کلید API و رمز API مربوط به LiveKit را وارد مخزن نکنید.
+- از HTTPS/WSS با گواهی TLS معتبر استفاده کنید.
+- برای SQLite دیسک پایدار در نظر بگیرید و از آن نسخهٔ پشتیبان تهیه کنید. فقط یک نمونهٔ API اجرا کنید.
+- فقط درگاه‌های ضروری را باز کنید. WebRTC به درگاه‌های رسانه‌ای UDP نیاز دارد؛ فایروال میزبان و شبکه باید هماهنگ باشند.
+- پیش از انتشار عمومی، محدودیت نرخ، کنترل سوءاستفاده از دعوت‌نامه، لغو دسترسی، پایش و فرایند پاسخ به رخداد را اضافه کنید.
+
+## 📩 گزارش خصوصی آسیب‌پذیری
+
+جزئیات آسیب‌پذیری‌های خصوصی را در Issue عمومی منتشر نکنید. برای هماهنگی گزارش محرمانه از راه ارتباطی نگه‌دارندهٔ مخزن استفاده کنید.
