@@ -1,12 +1,12 @@
-# WiNNER TChat Android app (early scaffold)
+# WiNNER TChat Android app
 
-This is the native Android client project. It is not yet a complete messaging app.
+This is the native Android client project. It is an early development scaffold, not yet a complete messaging app.
 
 ## Build locally
 
 1. Install Android Studio with Android SDK Platform 35 and a Java 17 runtime.
 2. Open the `android/` directory in Android Studio.
-3. Allow Gradle sync to finish.
+3. Allow Gradle sync to finish and resolve the LiveKit Android SDK dependency.
 4. Select the `app` run configuration and run it on an Android 8.0+ device or emulator.
 
 For a command-line debug build, from the repository root run:
@@ -24,15 +24,15 @@ GitHub Actions runs an Android debug build when Android files change. Open the r
 ## Current Android functionality
 
 - Native entry screen.
-- Local AndroidX BiometricPrompt demonstration.
-- No fingerprint template or biometric data is uploaded.
+- Local AndroidX BiometricPrompt demonstration; biometric data stays on-device.
+- LiveKit Android SDK dependency and a low-level `VoiceRoomSession` wrapper are present.
 
 ## Not implemented yet
 
 - Device key generation, secure key storage, and server enrollment.
 - Backend connection, invite creation/acceptance, and room list.
 - Live text messaging and message synchronization.
-- LiveKit voice room connection.
+- User-facing voice call flow, runtime microphone permission request, LiveKit token retrieval, mute/hang-up controls, and call notifications.
 - Production-grade end-to-end encryption, abuse controls, and release signing.
 
-The current UI must not be treated as a finished or production-ready messenger.
+See [VOICE_STATUS.md](VOICE_STATUS.md) for the exact voice prerequisites and limitations. The current app must not be treated as a finished or production-ready messenger.
