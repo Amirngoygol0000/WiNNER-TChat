@@ -71,7 +71,8 @@ def startup() -> None:
         );
         CREATE TABLE IF NOT EXISTS rooms (
             room_id TEXT PRIMARY KEY,
-            created_at INTEGER NOT NULL
+            created_at INTEGER NOT NULL,
+            name TEXT NOT NULL DEFAULT 'Direct chat'
         );
         CREATE TABLE IF NOT EXISTS room_members (
             room_id TEXT NOT NULL REFERENCES rooms(room_id),
@@ -83,6 +84,9 @@ def startup() -> None:
         invite_columns = {row[1] for row in conn.execute("PRAGMA table_info(invites)")}
         if "room_id" not in invite_columns:
             conn.execute("ALTER TABLE invites ADD COLUMN room_id TEXT REFERENCES rooms(room_id)")
+        room_columns = {row[1] for row in conn.execute("PRAGMA table_info(rooms)")}
+        if "name" not in room_columns:
+            conn.execute("ALTER TABLE rooms ADD COLUMN name TEXT NOT NULL DEFAULT 'Direct chat'")
 
 
 class DeviceCreate(BaseModel):
@@ -226,7 +230,7 @@ def accept_invite(body: InviteAccept, device_id: str = Depends(current_device)) 
 def list_rooms(device_id: str = Depends(current_device)) -> dict:
     with db() as conn:
         rows = conn.execute("""
-            SELECT r.room_id, r.created_at, d.device_id AS peer_device_id,
+            SELECT r.room_id, r.created_at, r.name, d.device_id AS peer_device_id,
                    d.box_public_key, d.signing_public_key
             FROM room_members mine
             JOIN rooms r ON r.room_id=mine.room_id
@@ -243,8 +247,9 @@ def create_group_room(body: RoomCreate, device_id: str = Depends(current_device)
     now = int(time.time())
     room_id = secrets.token_hex(16)
     with db() as conn:
-        conn.execute("INSERT INTO rooms(room_id, created_at) VALUES(?,?)", (room_id, now))
+        conn.execute("INSERT INTO rooms(room_id, created_at, name) VALUES(?,?,?)", (room_id, now, body.name))
         conn.execute("INSERT INTO room_members(room_id, device_id) VALUES(?,?)", (room_id, device_id))
+        conn.execute("DELETE FROM invites WHERE expires_at < ? OR used_at IS NOT NULL", (now,))
         code = "".join(secrets.choice(CODE_ALPHABET) for _ in range(8))
         conn.execute(
             "INSERT INTO invites(code, owner_device, room_id, expires_at) VALUES(?,?,?,?)",
@@ -262,6 +267,7 @@ def create_room_invite(room_id: str, device_id: str = Depends(current_device)) -
         ).fetchone()
         if member is None:
             raise HTTPException(status_code=404, detail="Room not found")
+        conn.execute("DELETE FROM invites WHERE expires_at < ? OR used_at IS NOT NULL", (now,))
         count = conn.execute("SELECT COUNT(*) FROM room_members WHERE room_id=?", (room_id,)).fetchone()[0]
         if count >= MAX_ROOM_MEMBERS:
             raise HTTPException(status_code=409, detail="Room is full")
