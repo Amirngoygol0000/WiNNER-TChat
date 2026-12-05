@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -58,7 +59,7 @@ class ChatActivity : AppCompatActivity() {
             setBackgroundColor(android.graphics.Color.rgb(17, 17, 17))
         }
         val title = TextView(this).apply {
-            text = "WiNNER TChat • اتاق " + roomId.take(8)
+            text = "WiNNER TChat 🇮🇷 • اتاق " + roomId.take(8)
             textSize = 20f
             setTextColor(android.graphics.Color.WHITE)
         }
@@ -85,7 +86,7 @@ class ChatActivity : AppCompatActivity() {
             setSingleLine(false)
         }
         sendButton = Button(this).apply {
-            text = "ارسال پیام"
+            text = "ارسال پیام 💬"
             isEnabled = false
             setOnClickListener { sendMessage() }
         }
@@ -94,9 +95,41 @@ class ChatActivity : AppCompatActivity() {
             addView(composer, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             addView(sendButton)
         }
+
+        val stickerTitle = TextView(this).apply {
+            text = "استیکرهای سریع 🇮🇷"
+            textSize = 14f
+            setTextColor(android.graphics.Color.LTGRAY)
+            setPadding(0, 10, 0, 4)
+        }
+        val stickerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        listOf("👋", "❤️", "😂", "🔥", "🎮", "🏆", "🚀", "🌟", "😎", "🤝", "🎧", "🎉", "👍", "🇮🇷").forEach { sticker ->
+            stickerRow.addView(Button(this).apply {
+                text = sticker
+                contentDescription = "افزودن استیکر $sticker"
+                minWidth = 0
+                setPadding(10, 0, 10, 0)
+                setOnClickListener {
+                    val start = composer.selectionStart.coerceAtLeast(0).coerceAtMost(composer.text.length)
+                    val end = composer.selectionEnd.coerceAtLeast(0).coerceAtMost(composer.text.length)
+                    val insertAt = minOf(start, end)
+                    composer.text.replace(insertAt, maxOf(start, end), sticker)
+                    composer.setSelection(insertAt + sticker.length)
+                }
+            })
+        }
+        val stickerScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(stickerRow)
+        }
+
         root.addView(title)
         root.addView(status)
         root.addView(scroll)
+        root.addView(stickerTitle)
+        root.addView(stickerScroll)
         root.addView(bottom)
         setContentView(root)
 
