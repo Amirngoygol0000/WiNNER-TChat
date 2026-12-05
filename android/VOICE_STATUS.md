@@ -1,26 +1,21 @@
-# WiNNER TChat voice client status
+# WiNNER TChat Android status
 
-## Source implementation in this revision
+## Implemented in source
 
-- Android screen accepts the HTTPS API base URL, a device bearer token, and a room ID.
-- It requests microphone permission at call time.
-- It requests a short-lived LiveKit participant token from POST /v1/rooms/{room_id}/voice-token.
-- It joins the returned LiveKit room, supports microphone mute/unmute, and disconnects.
-- LiveKit API credentials remain on the backend; they are never embedded in the Android source.
-- Android CI is source-only: it runs Kotlin compilation and does not assemble, upload, or publish an APK.
+- Accountless device enrollment: Android generates X25519 and Ed25519 key pairs locally; only public keys are sent to the API.
+- Private keys and the bearer token are stored encrypted with an AES-GCM key held by Android Keystore.
+- Create a room and generate an eight-character, single-use, ten-minute invite code; the code is copied to the clipboard.
+- Join a room by entering an invite code; the returned room ID is filled automatically.
+- Request a short-lived LiveKit token from the backend and join the voice room; microphone mute and hang-up controls are present.
+- CI is source-only and runs `compileDebugKotlin`; it does not assemble, upload, or publish an APK.
 
-## Current limitations
+## Not yet complete / required before real users
 
-This is a source-code integration step, not a finished consumer app and not a generated APK. The app still does not create/register device identities or accept invite codes in its UI. Until those accountless enrollment and invite flows are integrated, a user needs an already-enrolled device bearer token and room ID. The phone-host server is currently bound to 127.0.0.1:8000, so remote users cannot reach it until a secure public HTTPS/WSS endpoint is configured.
+- The Android UI does not yet implement encrypted text messaging, message history, contacts, push notifications, or background-call foreground service behavior.
+- The backend must be reachable over HTTPS/WSS from every participant. The current phone-host script binds to 127.0.0.1:8000 and is local-only.
+- Configure a reachable LiveKit service and backend variables `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, and `LIVEKIT_PUBLIC_URL`. The phone-host script does not host LiveKit media.
+- Run the Android source compile check and test on two physical devices across different networks before treating this as usable.
+- Add reconnect/network transition handling, room list and membership management, and abuse/rate limiting.
+- Cryptographic design has not undergone independent review and is not a Signal-style ratcheting protocol. Do not market it as audited or production-grade end-to-end encryption.
 
-The backend must be configured with LIVEKIT_API_KEY, LIVEKIT_API_SECRET, and LIVEKIT_PUBLIC_URL. Use a reachable LiveKit Cloud project or a UDP-capable self-hosted media server. The phone-host script does not install or run the LiveKit media server.
-
-Before distributing:
-1. Run the source-only Kotlin compile check and resolve any errors.
-2. Test a call between two physical devices on different networks.
-3. Add local device-key generation, device enrollment, and invite-code acceptance to the Android UI.
-4. Add foreground service/ongoing notification behavior for background calls.
-5. Add reconnect handling, network transitions, and permission-denied UX.
-6. Review authentication, rate limiting, and cryptographic design; current relay encryption is not a reviewed Signal-style protocol.
-
-Do not publish this development client as production-ready. No APK is built or released by this repository workflow.
+No APK is built or released by this repository workflow.
