@@ -16,7 +16,9 @@ This directory contains source code only. No APK is built or published by the so
 ## Voice network behavior
 
 - Automatic mode is the recommended default. WebRTC gathers the ICE candidates provided by the network and media server; UDP is generally preferred, while TCP candidates remain enabled. Actual path selection is negotiated at runtime and cannot be guaranteed by the app.
+- If automatic connection fails, the client makes one additional attempt using relay-only ICE. This retry succeeds only when the media service supplies reachable TURN candidates; it does not create or provide a TURN service.
 - Relay-only mode restricts ICE to relay candidates. It requires a TURN service to be configured and reachable on the media server. It does not force TURN/TLS specifically; the TURN URLs and transports supplied by the server determine whether UDP or TLS relaying is available.
+- An automatic-to-relay retry is attempted once after an automatic connection error. Authentication errors and unreachable signaling endpoints may also trigger this extra attempt; the retry is bounded and does not loop.
 - The Android SDK does not expose a simple TCP-only switch through `ConnectOptions`. Therefore this source does not claim to force TCP or guarantee that a given Iranian mobile/VPN route will work.
 - For restrictive networks, a production deployment needs a reachable media service with correctly configured TURN/TLS on TCP 443 and a real two-device test on Rightel, both with and without VPN.
 

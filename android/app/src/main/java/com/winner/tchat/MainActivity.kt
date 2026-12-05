@@ -215,12 +215,13 @@ class MainActivity : AppCompatActivity() {
             val credentials = withContext(Dispatchers.IO) { api("/v1/rooms/" + roomId + "/voice-token", "POST") }
             val session = VoiceRoomSession(this@MainActivity)
             val relayOnly = voiceNetworkMode.selectedItemPosition == 1
-            session.connect(credentials.getString("server_url"), credentials.getString("participant_token"), relayOnly)
+            val usedRelay = session.connect(credentials.getString("server_url"), credentials.getString("participant_token"), relayOnly)
             voiceSession = session
             micEnabled = true
             muteButton.isEnabled = true
             leaveButton.isEnabled = true
-            if (relayOnly) "تماس از حالت Relay برقرار شد." else "تماس با انتخاب خودکار مسیر شبکه برقرار شد."
+            if (usedRelay) "تماس از مسیر Relay برقرار شد؛ کیفیت به سرور TURN بستگی دارد."
+            else "تماس با مسیر ICE خودکار برقرار شد."
         }
     }
 

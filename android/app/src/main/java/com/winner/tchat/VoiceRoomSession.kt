@@ -14,16 +14,41 @@ import livekit.org.webrtc.PeerConnection
  * determines which relay transports are available.
  */
 class VoiceRoomSession(context: Context) {
-    private val room: Room = LiveKit.create(context.applicationContext)
+    private val appContext = context.applicationContext
+    private var room: Room = LiveKit.create(appContext)
 
-    suspend fun connect(serverUrl: String, participantToken: String, relayOnly: Boolean = false) {
+    /** Returns true if the connection was established in relay-only mode. */
+    suspend fun connect(serverUrl: String, participantToken: String, relayOnly: Boolean = false): Boolean {
         require(serverUrl.startsWith("wss://") || serverUrl.startsWith("ws://")) {
             "LiveKit URL must use ws:// or wss://"
         }
         require(participantToken.isNotBlank()) { "LiveKit participant token is required" }
 
+        if (relayOnly) {
+            connectWithPolicy(serverUrl, participantToken, relay = true)
+            return true
+        }
+
+        try {
+            connectWithPolicy(serverUrl, participantToken, relay = false)
+            return false
+        } catch (automaticError: Exception) {
+            // A fresh Room avoids reusing a partially initialized peer connection.
+            runCatching { room.disconnect() }
+            room = LiveKit.create(appContext)
+            try {
+                connectWithPolicy(serverUrl, participantToken, relay = true)
+                return true
+            } catch (relayError: Exception) {
+                relayError.addSuppressed(automaticError)
+                throw relayError
+            }
+        }
+    }
+
+    private suspend fun connectWithPolicy(serverUrl: String, participantToken: String, relay: Boolean) {
         val rtcConfig = PeerConnection.RTCConfiguration(emptyList()).apply {
-            iceTransportsType = if (relayOnly) {
+            iceTransportsType = if (relay) {
                 PeerConnection.IceTransportsType.RELAY
             } else {
                 PeerConnection.IceTransportsType.ALL
