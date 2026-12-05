@@ -5,6 +5,8 @@ import io.livekit.android.ConnectOptions
 import io.livekit.android.LiveKit
 import io.livekit.android.room.Room
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import livekit.org.webrtc.PeerConnection
 
 /**
@@ -26,25 +28,38 @@ class VoiceRoomSession(context: Context) {
         require(participantToken.isNotBlank()) { "LiveKit participant token is required" }
 
         if (relayOnly) {
-            connectWithPolicy(serverUrl, participantToken, relay = true)
-            return true
+            try {
+                connectWithPolicy(serverUrl, participantToken, relay = true)
+                return true
+            } catch (error: Exception) {
+                resetRoomSafely()
+                throw error
+            }
         }
 
         try {
             connectWithPolicy(serverUrl, participantToken, relay = false)
             return false
         } catch (automaticError: Exception) {
+            // Cancellation must not start a second network attempt, but the partially
+            // initialized peer connection still needs to be released safely.
+            resetRoomSafely()
             if (automaticError is CancellationException) throw automaticError
-            // A fresh Room avoids reusing a partially initialized peer connection.
-            runCatching { room.disconnect() }
-            room = LiveKit.create(appContext)
             try {
                 connectWithPolicy(serverUrl, participantToken, relay = true)
                 return true
             } catch (relayError: Exception) {
+                resetRoomSafely()
                 relayError.addSuppressed(automaticError)
                 throw relayError
             }
+        }
+    }
+
+    private suspend fun resetRoomSafely() {
+        withContext(NonCancellable) {
+            runCatching { room.disconnect() }
+            room = LiveKit.create(appContext)
         }
     }
 
