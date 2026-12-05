@@ -1,6 +1,6 @@
 # Android voice and chat status
 
-This directory contains source code only. No APK is built or published by this project workflow.
+This directory contains source code only. No APK is built or published by the source-check workflow.
 
 ## Current source flow
 
@@ -9,17 +9,24 @@ This directory contains source code only. No APK is built or published by this p
 - The app can enroll a device against an HTTPS API endpoint.
 - A user can create a room and share its short-lived invite code, or join with a code.
 - The chat screen connects to the backend WebSocket and sends recipient-specific NaCl Box ciphertexts.
-- Ed25519 signatures are checked against the room membership key list before decrypting received messages.
-- The voice screen requests a short-lived LiveKit participant token from the backend and connects with the LiveKit Android SDK.
+- Ed25519 signatures are checked against the room-membership key list before received messages are decrypted.
+- The voice screen requests a short-lived LiveKit participant token from the backend; API key/secret remain server-side.
+- Voice networking offers an automatic ICE mode (UDP and TCP candidates enabled) and an optional relay-only diagnostic mode.
+
+## Voice network behavior
+
+- Automatic mode is the recommended default. WebRTC gathers the ICE candidates provided by the network and media server; UDP is generally preferred, while TCP candidates remain enabled. Actual path selection is negotiated at runtime and cannot be guaranteed by the app.
+- Relay-only mode restricts ICE to relay candidates. It requires a TURN service to be configured and reachable on the media server. It does not force TURN/TLS specifically; the TURN URLs and transports supplied by the server determine whether UDP or TLS relaying is available.
+- The Android SDK does not expose a simple TCP-only switch through `ConnectOptions`. Therefore this source does not claim to force TCP or guarantee that a given Iranian mobile/VPN route will work.
+- For restrictive networks, a production deployment needs a reachable media service with correctly configured TURN/TLS on TCP 443 and a real two-device test on Rightel, both with and without VPN.
 
 ## Important limits
 
 - The Android source has not yet passed a successful CI compile or a real-device test.
 - The phone-host API currently binds to localhost only. It is not a public HTTPS/WSS endpoint.
-- A separate reachable LiveKit media service and its credentials are required for real voice calls.
+- A separate reachable LiveKit media service and its credentials are required for real voice calls. The repository's deployment template is not deployed.
 - Text delivery is live-only: there is no durable message history, offline queue, or push notification support yet.
-- The current static-key Box design is not a Signal protocol and has no Double Ratchet, forward secrecy, or post-compromise security. The implementation has not had an independent security audit.
-- The chat screen refreshes room membership when sending or receiving. A member must be online to receive a message in this prototype.
+- The current static-key Box design is not a Signal protocol and has no Double Ratchet, forward secrecy, or post-compromise security. It has not had an independent security audit.
 - Background voice service, reconnect UX, account/device recovery, and robust key verification are not implemented.
 
 Do not use this prototype for sensitive communications until the protocol and implementation receive independent security review.

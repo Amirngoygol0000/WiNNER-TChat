@@ -8,9 +8,11 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.view.ViewGroup
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.Spinner
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -40,6 +42,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var joinInviteButton: Button
     private lateinit var openChatButton: Button
     private lateinit var voiceButton: Button
+    private lateinit var voiceNetworkMode: Spinner
     private lateinit var muteButton: Button
     private lateinit var leaveButton: Button
     private var voiceSession: VoiceRoomSession? = null
@@ -92,10 +95,15 @@ class MainActivity : AppCompatActivity() {
         createRoomButton = Button(this).apply { text = "ساخت اتاق و کد دعوت"; setOnClickListener { createRoom() } }
         joinInviteButton = Button(this).apply { text = "ورود با کد دعوت"; setOnClickListener { joinInvite() } }
         openChatButton = Button(this).apply { text = "بازکردن چت متنی"; setOnClickListener { openChat() } }
+        voiceNetworkMode = Spinner(this).apply {
+            adapter = ArrayAdapter<String>(this@MainActivity, android.R.layout.simple_spinner_item, listOf("اتصال خودکار (UDP + TCP + TURN)", "آزمایش Relay (نیازمند TURN)"))
+                .also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+            setSelection(0)
+        }
         voiceButton = Button(this).apply { text = "شروع تماس صوتی"; setOnClickListener { requestMicAndConnect() } }
         muteButton = Button(this).apply { text = "قطع میکروفون"; isEnabled = false; setOnClickListener { toggleMicrophone() } }
         leaveButton = Button(this).apply { text = "خروج از تماس"; isEnabled = false; setOnClickListener { leaveVoice() } }
-        listOf(title, note, serverInput, enrollButton, roomNameInput, createRoomButton, inviteInput, joinInviteButton, roomIdInput, openChatButton, status, voiceButton, muteButton, leaveButton).forEach { root.addView(it) }
+        listOf(title, note, serverInput, enrollButton, roomNameInput, createRoomButton, inviteInput, joinInviteButton, roomIdInput, openChatButton, status, voiceNetworkMode, voiceButton, muteButton, leaveButton).forEach { root.addView(it) }
         setContentView(root)
     }
 
@@ -206,12 +214,13 @@ class MainActivity : AppCompatActivity() {
             val roomId = roomIdInput.text.toString().trim()
             val credentials = withContext(Dispatchers.IO) { api("/v1/rooms/" + roomId + "/voice-token", "POST") }
             val session = VoiceRoomSession(this@MainActivity)
-            session.connect(credentials.getString("server_url"), credentials.getString("participant_token"))
+            val relayOnly = voiceNetworkMode.selectedItemPosition == 1
+            session.connect(credentials.getString("server_url"), credentials.getString("participant_token"), relayOnly)
             voiceSession = session
             micEnabled = true
             muteButton.isEnabled = true
             leaveButton.isEnabled = true
-            "به تماس صوتی متصل شدی."
+            if (relayOnly) "تماس از حالت Relay برقرار شد." else "تماس با انتخاب خودکار مسیر شبکه برقرار شد."
         }
     }
 
