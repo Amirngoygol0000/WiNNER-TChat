@@ -1,21 +1,25 @@
-# WiNNER TChat Android status
+# Android voice and chat status
 
-## Implemented in source
+This directory contains source code only. No APK is built or published by this project workflow.
 
-- Accountless device enrollment: Android generates X25519 and Ed25519 key pairs locally; only public keys are sent to the API.
-- Private keys and the bearer token are stored encrypted with an AES-GCM key held by Android Keystore.
-- Create a room and generate an eight-character, single-use, ten-minute invite code; the code is copied to the clipboard.
-- Join a room by entering an invite code; the returned room ID is filled automatically.
-- Request a short-lived LiveKit token from the backend and join the voice room; microphone mute and hang-up controls are present.
-- CI is source-only and runs `compileDebugKotlin`; it does not assemble, upload, or publish an APK.
+## Current source flow
 
-## Not yet complete / required before real users
+- Device identity is generated locally with X25519 and Ed25519 keys.
+- Private keys and the device bearer token are encrypted at rest with an Android Keystore AES-GCM key.
+- The app can enroll a device against an HTTPS API endpoint.
+- A user can create a room and share its short-lived invite code, or join with a code.
+- The chat screen connects to the backend WebSocket and sends recipient-specific NaCl Box ciphertexts.
+- Ed25519 signatures are checked against the room membership key list before decrypting received messages.
+- The voice screen requests a short-lived LiveKit participant token from the backend and connects with the LiveKit Android SDK.
 
-- The Android UI does not yet implement encrypted text messaging, message history, contacts, push notifications, or background-call foreground service behavior.
-- The backend must be reachable over HTTPS/WSS from every participant. The current phone-host script binds to 127.0.0.1:8000 and is local-only.
-- Configure a reachable LiveKit service and backend variables `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, and `LIVEKIT_PUBLIC_URL`. The phone-host script does not host LiveKit media.
-- Run the Android source compile check and test on two physical devices across different networks before treating this as usable.
-- Add reconnect/network transition handling, room list and membership management, and abuse/rate limiting.
-- Cryptographic design has not undergone independent review and is not a Signal-style ratcheting protocol. Do not market it as audited or production-grade end-to-end encryption.
+## Important limits
 
-No APK is built or released by this repository workflow.
+- The Android source has not yet passed a successful CI compile or a real-device test.
+- The phone-host API currently binds to localhost only. It is not a public HTTPS/WSS endpoint.
+- A separate reachable LiveKit media service and its credentials are required for real voice calls.
+- Text delivery is live-only: there is no durable message history, offline queue, or push notification support yet.
+- The current static-key Box design is not a Signal protocol and has no Double Ratchet, forward secrecy, or post-compromise security. The implementation has not had an independent security audit.
+- The chat screen refreshes room membership when sending or receiving. A member must be online to receive a message in this prototype.
+- Background voice service, reconnect UX, account/device recovery, and robust key verification are not implemented.
+
+Do not use this prototype for sensitive communications until the protocol and implementation receive independent security review.

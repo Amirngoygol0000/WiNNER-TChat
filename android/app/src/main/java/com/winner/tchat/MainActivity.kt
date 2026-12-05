@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.view.ViewGroup
@@ -37,15 +38,16 @@ class MainActivity : AppCompatActivity() {
     private lateinit var enrollButton: Button
     private lateinit var createRoomButton: Button
     private lateinit var joinInviteButton: Button
+    private lateinit var openChatButton: Button
     private lateinit var voiceButton: Button
     private lateinit var muteButton: Button
     private lateinit var leaveButton: Button
     private var voiceSession: VoiceRoomSession? = null
     private var micEnabled = true
 
-    private val microphonePermission = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted -> if (granted) connectVoice() else status.text = "برای تماس صوتی باید اجازهٔ میکروفون را بدهی." }
+    private val microphonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) connectVoice() else status.text = "برای تماس صوتی باید اجازهٔ میکروفون را بدهی."
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -82,13 +84,17 @@ class MainActivity : AppCompatActivity() {
             setTextColor(android.graphics.Color.WHITE)
             setPadding(0, 14, 0, 14)
         }
-        enrollButton = Button(this).apply { text = "فعال‌سازی خودکار دستگاه"; setOnClickListener { runTask("در حال ساخت هویت دستگاه…") { ensureDevice(); "دستگاه آماده است؛ حالا اتاق بساز یا کد دعوت را وارد کن." } } }
+        enrollButton = Button(this).apply {
+            text = "فعال‌سازی خودکار دستگاه"
+            setOnClickListener { runTask("در حال ساخت هویت دستگاه…") { ensureDevice(); "دستگاه آماده است؛ حالا اتاق بساز یا کد دعوت را وارد کن." } }
+        }
         createRoomButton = Button(this).apply { text = "ساخت اتاق و کد دعوت"; setOnClickListener { createRoom() } }
         joinInviteButton = Button(this).apply { text = "ورود با کد دعوت"; setOnClickListener { joinInvite() } }
+        openChatButton = Button(this).apply { text = "بازکردن چت متنی"; setOnClickListener { openChat() } }
         voiceButton = Button(this).apply { text = "شروع تماس صوتی"; setOnClickListener { requestMicAndConnect() } }
         muteButton = Button(this).apply { text = "قطع میکروفون"; isEnabled = false; setOnClickListener { toggleMicrophone() } }
         leaveButton = Button(this).apply { text = "خروج از تماس"; isEnabled = false; setOnClickListener { leaveVoice() } }
-        listOf(title, note, serverInput, enrollButton, roomNameInput, createRoomButton, inviteInput, joinInviteButton, roomIdInput, status, voiceButton, muteButton, leaveButton).forEach(root::addView)
+        listOf(title, note, serverInput, enrollButton, roomNameInput, createRoomButton, inviteInput, joinInviteButton, roomIdInput, openChatButton, status, voiceButton, muteButton, leaveButton).forEach { root.addView(it) }
         setContentView(root)
     }
 
@@ -104,13 +110,13 @@ class MainActivity : AppCompatActivity() {
         if (authenticated) {
             val token = vault.load()?.accessToken.orEmpty()
             require(token.isNotBlank()) { "ابتدا دستگاه را فعال کن." }
-            builder.header("Authorization", "Bearer $token")
+            builder.header("Authorization", "Bearer " + token)
         }
         http.newCall(builder.build()).execute().use { response ->
             val raw = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
                 val detail = runCatching { JSONObject(raw).optString("detail") }.getOrDefault(raw)
-                error("خطای سرور ${response.code}: $detail")
+                error("خطای سرور " + response.code + ": " + detail)
             }
             return JSONObject(raw)
         }
@@ -143,6 +149,7 @@ class MainActivity : AppCompatActivity() {
         enrollButton.isEnabled = !busy
         createRoomButton.isEnabled = !busy
         joinInviteButton.isEnabled = !busy
+        openChatButton.isEnabled = !busy
         voiceButton.isEnabled = !busy && voiceSession == null
     }
 
@@ -154,7 +161,7 @@ class MainActivity : AppCompatActivity() {
         val code = result.getString("invite_code")
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("WiNNER invite", code))
-        "اتاق ساخته شد. کد دعوت $code (در کلیپ‌بورد کپی شد). کد ۱۰ دقیقه اعتبار دارد."
+        "اتاق ساخته شد. کد دعوت " + code + " (در کلیپ‌بورد کپی شد). کد ۱۰ دقیقه اعتبار دارد."
     }
 
     private fun joinInvite() = runTask("در حال بررسی کد دعوت…") {
@@ -163,7 +170,21 @@ class MainActivity : AppCompatActivity() {
         require(code.matches(Regex("[A-HJ-NP-Z2-9]{8}"))) { "کد دعوت باید ۸ حرف/عدد معتبر باشد." }
         val result = withContext(Dispatchers.IO) { api("/v1/invites/accept", "POST", JSONObject().put("code", code)) }
         roomIdInput.setText(result.getString("room_id"))
-        "با موفقیت وارد اتاق شدی. حالا می‌توانی تماس صوتی را شروع کنی."
+        "با موفقیت وارد اتاق شدی. حالا می‌توانی چت متنی یا تماس صوتی را شروع کنی."
+    }
+
+    private fun openChat() {
+        try {
+            val roomId = roomIdInput.text.toString().trim()
+            require(roomId.isNotBlank()) { "اول اتاق بساز یا با کد دعوت وارد شو." }
+            startActivity(
+                Intent(this, ChatActivity::class.java)
+                    .putExtra(ChatActivity.EXTRA_SERVER_URL, baseUrl())
+                    .putExtra(ChatActivity.EXTRA_ROOM_ID, roomId)
+            )
+        } catch (e: Exception) {
+            status.text = e.message ?: "بازکردن چت ناموفق بود."
+        }
     }
 
     private fun requestMicAndConnect() {
@@ -176,7 +197,7 @@ class MainActivity : AppCompatActivity() {
         runTask("در حال اتصال به تماس صوتی…") {
             ensureDevice()
             val roomId = roomIdInput.text.toString().trim()
-            val credentials = withContext(Dispatchers.IO) { api("/v1/rooms/$roomId/voice-token", "POST") }
+            val credentials = withContext(Dispatchers.IO) { api("/v1/rooms/" + roomId + "/voice-token", "POST") }
             val session = VoiceRoomSession(this@MainActivity)
             session.connect(credentials.getString("server_url"), credentials.getString("participant_token"))
             voiceSession = session
