@@ -32,7 +32,7 @@ HEX_SIGNATURE = re.compile(r"^[0-9a-fA-F]{128}$")
 if len(JWT_SECRET) < 32:
     raise RuntimeError("Set JWT_SECRET to a random value of at least 32 characters")
 
-app = FastAPI(title="WiNNER TChat Relay", version="0.2.1")
+app = FastAPI(title="WiNNER TChat Relay", version="0.3.0")
 connections: dict[str, WebSocket] = {}
 
 
@@ -145,7 +145,7 @@ def device_public_keys(conn: sqlite3.Connection, device_id: str) -> dict:
 
 @app.get("/health")
 def health() -> dict:
-    return {"status": "ok", "service": "winner-tchat-relay", "version": "0.2.1"}
+    return {"status": "ok", "service": "winner-tchat-relay", "version": "0.3.0"}
 
 
 @app.post("/v1/devices", status_code=201)
@@ -281,7 +281,7 @@ def create_room_invite(room_id: str, device_id: str = Depends(current_device)) -
                 return {"code": code, "expires_in": INVITE_TTL_SECONDS}
             except sqlite3.IntegrityError:
                 continue
-    raise HTTPException(status_code=503, detail="Could not allocate an invite code")
+    raise HTTPException(status_code=503, detail="Could not allocate a group invite code")
 
 
 @app.get("/v1/rooms/{room_id}/members")
@@ -359,16 +359,8 @@ async def websocket_relay(ws: WebSocket) -> None:
                 await ws.send_json({"type": "error", "detail": "Unsupported packet"})
                 continue
             room_id = packet.get("room_id")
-            ciphertext = packet.get("ciphertext")
-            signature = packet.get("signature")
-            if not all(isinstance(v, str) for v in (room_id, ciphertext, signature)):
-                await ws.send_json({"type": "error", "detail": "Malformed packet"})
-                continue
-            if len(ciphertext) > 131072 or not re.fullmatch(r"[0-9a-fA-F]+", ciphertext) or len(ciphertext) % 2:
-                await ws.send_json({"type": "error", "detail": "Invalid ciphertext"})
-                continue
-            if not HEX_SIGNATURE.fullmatch(signature):
-                await ws.send_json({"type": "error", "detail": "Invalid signature"})
+            if not isinstance(room_id, str):
+                await ws.send_json({"type": "error", "detail": "Malformed room id"})
                 continue
             with db() as conn:
                 member = conn.execute(
@@ -379,14 +371,79 @@ async def websocket_relay(ws: WebSocket) -> None:
                     await ws.send_json({"type": "error", "detail": "Not a member of this room"})
                     continue
                 peers = conn.execute(
-                    "SELECT device_id FROM room_members WHERE room_id=? AND device_id<>?",
+                    "SELECT d.device_id, d.signing_public_key FROM room_members m "
+                    "JOIN devices d ON d.device_id=m.device_id "
+                    "WHERE m.room_id=? AND m.device_id<>?",
                     (room_id, device_id),
                 ).fetchall()
                 sender = device_public_keys(conn, device_id)
-            signed_data = f"{room_id}:{ciphertext.lower()}".encode("ascii")
+
+            # New format: a separate Box ciphertext for each room member.
+            envelopes = packet.get("ciphertexts")
+            if isinstance(envelopes, dict):
+                valid_peer_ids = {row["device_id"] for row in peers}
+                if not envelopes or len(envelopes) > MAX_ROOM_MEMBERS or not set(envelopes).issubset(valid_peer_ids):
+                    await ws.send_json({"type": "error", "detail": "Invalid recipient set"})
+                    continue
+                verified = {}
+                invalid = False
+                for peer_id, envelope in envelopes.items():
+                    if not isinstance(envelope, dict):
+                        invalid = True
+                        break
+                    ciphertext = envelope.get("ciphertext")
+                    signature = envelope.get("signature")
+                    if (
+                        not isinstance(ciphertext, str) or len(ciphertext) > 131072
+                        or len(ciphertext) % 2 or not re.fullmatch(r"[0-9a-fA-F]+", ciphertext)
+                        or not isinstance(signature, str) or not HEX_SIGNATURE.fullmatch(signature)
+                    ):
+                        invalid = True
+                        break
+                    try:
+                        VerifyKey(bytes.fromhex(sender["signing_public_key"])).verify(
+                            f"{room_id}:{ciphertext.lower()}".encode("ascii"),
+                            bytes.fromhex(signature),
+                        )
+                    except (BadSignatureError, ValueError):
+                        invalid = True
+                        break
+                    verified[peer_id] = (ciphertext.lower(), signature.lower())
+                if invalid:
+                    await ws.send_json({"type": "error", "detail": "Invalid ciphertext or signature"})
+                    continue
+                delivered = 0
+                for peer_id, (ciphertext, signature) in verified.items():
+                    target = connections.get(peer_id)
+                    if target is not None:
+                        try:
+                            await target.send_json({
+                                "type": "message", "room_id": room_id,
+                                "from_device_id": device_id, "ciphertext": ciphertext,
+                                "signature": signature,
+                                "sender_signing_public_key": sender["signing_public_key"],
+                            })
+                            delivered += 1
+                        except Exception:
+                            connections.pop(peer_id, None)
+                await ws.send_json({"type": "sent", "delivered": delivered})
+                continue
+
+            # Backward-compatible legacy relay packet.
+            ciphertext = packet.get("ciphertext")
+            signature = packet.get("signature")
+            if not all(isinstance(v, str) for v in (ciphertext, signature)):
+                await ws.send_json({"type": "error", "detail": "Malformed packet"})
+                continue
+            if len(ciphertext) > 131072 or not re.fullmatch(r"[0-9a-fA-F]+", ciphertext) or len(ciphertext) % 2:
+                await ws.send_json({"type": "error", "detail": "Invalid ciphertext"})
+                continue
+            if not HEX_SIGNATURE.fullmatch(signature):
+                await ws.send_json({"type": "error", "detail": "Invalid signature"})
+                continue
             try:
                 VerifyKey(bytes.fromhex(sender["signing_public_key"])).verify(
-                    signed_data, bytes.fromhex(signature)
+                    f"{room_id}:{ciphertext.lower()}".encode("ascii"), bytes.fromhex(signature)
                 )
             except (BadSignatureError, ValueError):
                 await ws.send_json({"type": "error", "detail": "Signature verification failed"})
@@ -398,10 +455,8 @@ async def websocket_relay(ws: WebSocket) -> None:
                 if target is not None:
                     try:
                         await target.send_json({
-                            "type": "message",
-                            "room_id": room_id,
-                            "from_device_id": device_id,
-                            "ciphertext": ciphertext.lower(),
+                            "type": "message", "room_id": room_id,
+                            "from_device_id": device_id, "ciphertext": ciphertext.lower(),
                             "signature": signature.lower(),
                             "sender_signing_public_key": sender["signing_public_key"],
                         })
