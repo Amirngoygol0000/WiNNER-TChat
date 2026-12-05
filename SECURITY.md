@@ -1,25 +1,18 @@
 # Security notes
 
-## Current prototype boundaries
+This repository is an early prototype, not an audited or production-ready messenger.
 
-This is an experimental learning project, not a reviewed secure messenger. Do not send sensitive, financial, medical, or safety-critical information through it.
+## No-account model
+A client automatically enrolls a random device identity. The relay stores the device ID and public keys, not a human name, phone number, email, password, or biometric data. This is not equivalent to having no server-side identity.
 
-- Private identity keys are encrypted locally with a passphrase-derived key (scrypt + XSalsa20-Poly1305 via PyNaCl SecretBox).
-- Message payloads use authenticated public-key encryption (Curve25519 Box) and Ed25519 signatures.
-- Fingerprints combine both public identity keys. Users must compare fingerprints over an independent trusted channel; a first-contact key fetched only from this server is not authenticated.
-- The relay authenticates accounts, verifies sender signatures, and forwards ciphertext only.
-- The relay currently has no offline queue; messages to offline recipients are not delivered.
+## Invite codes
+Codes are random, one-use, and expire after 10 minutes. They should be shared privately. Anyone who obtains an unused code may claim it first. Confirm the peer's cryptographic fingerprint through a separate trusted channel before sending private information.
 
-## Important missing protections
+## Message relay
+The relay accepts ciphertext and verifies an Ed25519 signature from the enrolled device key. It routes messages only to online room members and does not persist messages. This does not itself provide end-to-end confidentiality: client-side encryption and a reviewed ratcheting protocol are still required.
 
-No Signal Double Ratchet or equivalent ratchet is implemented. Consequently this version does not provide per-message forward secrecy or post-compromise security. There is no audited key transparency, group encryption, multi-device support, attachment protocol, secure deletion guarantee, or independent audit. Static-key compromise can expose messages encrypted to the compromised key. Account recovery and key rotation are not implemented.
+## Biometrics
+Android's biometric system should unlock a locally protected key through Android Keystore. Do not transmit fingerprints, biometric templates, or biometric authentication data to the relay. The current Android scaffold only demonstrates the prompt and does not yet gate a cryptographic key.
 
-## Deployment requirements before real use
-
-1. Use HTTPS/WSS only and a managed persistent database with encrypted backups.
-2. Keep `JWT_SECRET` out of source control and rotate it if exposed.
-3. Add rate limiting, abuse controls, monitoring, and dependency updates.
-4. Verify contact fingerprints out-of-band and reject unexpected key changes.
-5. Commission an independent security review and use a mature audited protocol (preferably Signal Protocol) before describing this as high-security or using it for confidential conversations.
-
-Report security issues privately to the repository owner; do not publish exploit details for an unpatched live deployment.
+## Before public use
+Add TLS/WSS, persistent managed storage, strict request and connection limits, abuse reporting/blocking, key rotation/revocation, multi-device recovery design, automated tests, dependency review, and an independent security audit. Never put JWT_SECRET in source control.

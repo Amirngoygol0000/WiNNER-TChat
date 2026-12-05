@@ -2,142 +2,209 @@ from __future__ import annotations
 
 import os
 import re
+import secrets
 import sqlite3
-from datetime import datetime, timedelta, timezone
+import time
 from pathlib import Path
+from typing import Optional
 
 import jwt
-from argon2 import PasswordHasher
-from argon2.exceptions import VerifyMismatchError
-from fastapi import Depends, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi import Depends, FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
+from pydantic import BaseModel, Field
 from nacl.exceptions import BadSignatureError
 from nacl.signing import VerifyKey
-from pydantic import BaseModel, Field
 
 APP_DIR = Path(__file__).resolve().parent.parent
 DB_PATH = Path(os.getenv("DATABASE_PATH", str(APP_DIR / "data" / "users.db")))
 JWT_SECRET = os.getenv("JWT_SECRET", "")
-JWT_TTL_HOURS = int(os.getenv("JWT_TTL_HOURS", "12"))
+JWT_TTL_HOURS = int(os.getenv("JWT_TTL_HOURS", "720"))
+INVITE_TTL_SECONDS = 600
+CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+HEX_32 = re.compile(r"^[0-9a-fA-F]{64}$")
+HEX_SIGNATURE = re.compile(r"^[0-9a-fA-F]{128}$")
+
 if len(JWT_SECRET) < 32:
     raise RuntimeError("Set JWT_SECRET to a random value of at least 32 characters")
 
-app = FastAPI(title="WiNNER TChat Relay", version="0.1.0")
-password_hasher = PasswordHasher()
-bearer = HTTPBearer(auto_error=False)
+app = FastAPI(title="WiNNER TChat Relay", version="0.2.0")
 connections: dict[str, WebSocket] = {}
-USERNAME_RE = re.compile(r"^[A-Za-z0-9_]{3,24}$")
 
 
 def db() -> sqlite3.Connection:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=15)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys=ON")
     return conn
 
 
 @app.on_event("startup")
 def startup() -> None:
     with db() as conn:
-        conn.execute("""CREATE TABLE IF NOT EXISTS users (
-            username TEXT PRIMARY KEY,
-            password_hash TEXT NOT NULL,
+        conn.executescript("""
+        CREATE TABLE IF NOT EXISTS devices (
+            device_id TEXT PRIMARY KEY,
             box_public_key TEXT NOT NULL,
             signing_public_key TEXT NOT NULL,
-            created_at TEXT NOT NULL
-        )""")
+            created_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS invites (
+            code TEXT PRIMARY KEY,
+            owner_device TEXT NOT NULL REFERENCES devices(device_id),
+            expires_at INTEGER NOT NULL,
+            used_at INTEGER
+        );
+        CREATE TABLE IF NOT EXISTS rooms (
+            room_id TEXT PRIMARY KEY,
+            created_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS room_members (
+            room_id TEXT NOT NULL REFERENCES rooms(room_id),
+            device_id TEXT NOT NULL REFERENCES devices(device_id),
+            PRIMARY KEY(room_id, device_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_invites_expiry ON invites(expires_at);
+        """)
 
 
-class RegisterRequest(BaseModel):
-    username: str = Field(min_length=3, max_length=24)
-    password: str = Field(min_length=12, max_length=128)
+class DeviceCreate(BaseModel):
     box_public_key: str = Field(min_length=64, max_length=64)
     signing_public_key: str = Field(min_length=64, max_length=64)
 
 
-class LoginRequest(BaseModel):
-    username: str
-    password: str
+class InviteAccept(BaseModel):
+    code: str = Field(min_length=8, max_length=8, pattern=r"^[A-HJ-NP-Z2-9]{8}$")
 
 
-def valid_key(value: str) -> bool:
-    try:
-        return len(bytes.fromhex(value)) == 32
-    except ValueError:
-        return False
+def issue_token(device_id: str) -> str:
+    now = int(time.time())
+    return jwt.encode(
+        {"sub": device_id, "iat": now, "exp": now + JWT_TTL_HOURS * 3600},
+        JWT_SECRET,
+        algorithm="HS256",
+    )
 
 
-def issue_token(username: str) -> str:
-    now = datetime.now(timezone.utc)
-    return jwt.encode({"sub": username, "iat": now, "exp": now + timedelta(hours=JWT_TTL_HOURS)}, JWT_SECRET, algorithm="HS256")
-
-
-def decode_token(token: str) -> str:
+def token_device(token: str) -> str:
     try:
         payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
-        username = payload.get("sub")
-        if not isinstance(username, str):
-            raise ValueError("Missing subject")
-        return username
+        device_id = payload.get("sub")
+        if not isinstance(device_id, str):
+            raise ValueError("missing subject")
+        return device_id
     except (jwt.PyJWTError, ValueError):
-        raise HTTPException(status_code=401, detail="Invalid or expired token")
+        raise HTTPException(status_code=401, detail="Invalid or expired device token")
 
 
-def current_user(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)) -> str:
-    if credentials is None:
-        raise HTTPException(status_code=401, detail="Bearer token required")
-    return decode_token(credentials.credentials)
+def current_device(authorization: Optional[str] = Header(default=None)) -> str:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Device token required")
+    device_id = token_device(authorization[7:])
+    with db() as conn:
+        if conn.execute("SELECT 1 FROM devices WHERE device_id=?", (device_id,)).fetchone() is None:
+            raise HTTPException(status_code=401, detail="Unknown device")
+    return device_id
+
+
+def device_public_keys(conn: sqlite3.Connection, device_id: str) -> dict:
+    row = conn.execute(
+        "SELECT box_public_key, signing_public_key FROM devices WHERE device_id=?",
+        (device_id,),
+    ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Device not found")
+    return dict(row)
 
 
 @app.get("/health")
-def health() -> dict[str, str]:
-    return {"status": "ok", "service": "winner-tchat-relay", "version": "0.1.0"}
+def health() -> dict:
+    return {"status": "ok", "service": "winner-tchat-relay", "version": "0.2.0"}
 
 
-@app.post("/register", status_code=201)
-def register(body: RegisterRequest) -> dict[str, str]:
-    if not USERNAME_RE.fullmatch(body.username):
-        raise HTTPException(400, "Username must contain 3-24 letters, numbers, or underscores")
-    if not valid_key(body.box_public_key) or not valid_key(body.signing_public_key):
-        raise HTTPException(400, "Public keys must be 32-byte hexadecimal values")
-    try:
-        password_hash = password_hasher.hash(body.password)
-        with db() as conn:
-            conn.execute(
-                "INSERT INTO users VALUES (?, ?, ?, ?, ?)",
-                (body.username, password_hash, body.box_public_key.lower(), body.signing_public_key.lower(), datetime.now(timezone.utc).isoformat()),
-            )
-    except sqlite3.IntegrityError:
-        raise HTTPException(409, "Username is already registered")
-    return {"access_token": issue_token(body.username), "token_type": "bearer"}
-
-
-@app.post("/login")
-def login(body: LoginRequest) -> dict[str, str]:
+@app.post("/v1/devices", status_code=201)
+def create_device(body: DeviceCreate) -> dict:
+    if not HEX_32.fullmatch(body.box_public_key) or not HEX_32.fullmatch(body.signing_public_key):
+        raise HTTPException(status_code=400, detail="Public keys must be 32-byte hexadecimal values")
+    device_id = secrets.token_hex(16)
     with db() as conn:
-        row = conn.execute("SELECT password_hash FROM users WHERE username = ?", (body.username,)).fetchone()
-    if row is None:
-        raise HTTPException(401, "Invalid username or password")
-    try:
-        password_hasher.verify(row["password_hash"], body.password)
-    except VerifyMismatchError:
-        raise HTTPException(401, "Invalid username or password")
-    return {"access_token": issue_token(body.username), "token_type": "bearer"}
+        conn.execute(
+            "INSERT INTO devices(device_id, box_public_key, signing_public_key, created_at) VALUES(?,?,?,?)",
+            (device_id, body.box_public_key.lower(), body.signing_public_key.lower(), int(time.time())),
+        )
+    return {
+        "device_id": device_id,
+        "access_token": issue_token(device_id),
+        "token_type": "bearer",
+        "expires_in": JWT_TTL_HOURS * 3600,
+    }
 
 
-@app.get("/keys/{username}")
-def get_public_keys(username: str, _: str = Depends(current_user)) -> dict[str, str]:
+@app.post("/v1/invites", status_code=201)
+def create_invite(device_id: str = Depends(current_device)) -> dict:
+    now = int(time.time())
     with db() as conn:
-        row = conn.execute("SELECT box_public_key, signing_public_key FROM users WHERE username = ?", (username,)).fetchone()
-    if row is None:
-        raise HTTPException(404, "User not found")
-    return {"username": username, "box_public_key": row["box_public_key"], "signing_public_key": row["signing_public_key"]}
+        conn.execute("DELETE FROM invites WHERE expires_at < ? OR used_at IS NOT NULL", (now,))
+        for _ in range(5):
+            code = "".join(secrets.choice(CODE_ALPHABET) for _ in range(8))
+            try:
+                conn.execute(
+                    "INSERT INTO invites(code, owner_device, expires_at) VALUES(?,?,?)",
+                    (code, device_id, now + INVITE_TTL_SECONDS),
+                )
+                return {"code": code, "expires_in": INVITE_TTL_SECONDS}
+            except sqlite3.IntegrityError:
+                continue
+    raise HTTPException(status_code=503, detail="Could not allocate an invite code")
 
 
-@app.websocket("/ws")
+@app.post("/v1/invites/accept")
+def accept_invite(body: InviteAccept, device_id: str = Depends(current_device)) -> dict:
+    now = int(time.time())
+    with db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        invite = conn.execute(
+            "SELECT owner_device, expires_at, used_at FROM invites WHERE code=?",
+            (body.code,),
+        ).fetchone()
+        if invite is None or invite["expires_at"] < now or invite["used_at"] is not None:
+            raise HTTPException(status_code=404, detail="Invite code is invalid, expired, or already used")
+        owner = invite["owner_device"]
+        if owner == device_id:
+            raise HTTPException(status_code=400, detail="You cannot accept your own invite")
+        room_id = secrets.token_hex(16)
+        conn.execute("INSERT INTO rooms(room_id, created_at) VALUES(?,?)", (room_id, now))
+        conn.execute("INSERT INTO room_members(room_id, device_id) VALUES(?,?)", (room_id, owner))
+        conn.execute("INSERT INTO room_members(room_id, device_id) VALUES(?,?)", (room_id, device_id))
+        changed = conn.execute(
+            "UPDATE invites SET used_at=? WHERE code=? AND used_at IS NULL AND expires_at>=?",
+            (now, body.code, now),
+        ).rowcount
+        if changed != 1:
+            raise HTTPException(status_code=409, detail="Invite code was already claimed")
+        peer = device_public_keys(conn, owner)
+    return {"room_id": room_id, "peer_device_id": owner, "peer_keys": peer}
+
+
+@app.get("/v1/rooms")
+def list_rooms(device_id: str = Depends(current_device)) -> dict:
+    with db() as conn:
+        rows = conn.execute("""
+            SELECT r.room_id, r.created_at, d.device_id AS peer_device_id,
+                   d.box_public_key, d.signing_public_key
+            FROM room_members mine
+            JOIN rooms r ON r.room_id=mine.room_id
+            JOIN room_members other ON other.room_id=r.room_id AND other.device_id<>mine.device_id
+            JOIN devices d ON d.device_id=other.device_id
+            WHERE mine.device_id=?
+            ORDER BY r.created_at DESC
+        """, (device_id,)).fetchall()
+    return {"rooms": [dict(row) for row in rows]}
+
+
+@app.websocket("/v1/ws")
 async def websocket_relay(ws: WebSocket) -> None:
     await ws.accept()
-    username: str | None = None
+    device_id: Optional[str] = None
     try:
         auth = await ws.receive_json()
         token = auth.get("token") if isinstance(auth, dict) else None
@@ -145,44 +212,85 @@ async def websocket_relay(ws: WebSocket) -> None:
             await ws.close(code=4401)
             return
         try:
-            username = decode_token(token)
+            device_id = token_device(token)
         except HTTPException:
             await ws.close(code=4401)
             return
         with db() as conn:
-            row = conn.execute("SELECT signing_public_key FROM users WHERE username = ?", (username,)).fetchone()
-        if row is None:
+            exists = conn.execute("SELECT 1 FROM devices WHERE device_id=?", (device_id,)).fetchone()
+        if exists is None:
             await ws.close(code=4401)
             return
-        signing_key = bytes.fromhex(row["signing_public_key"])
-        connections[username] = ws
-        await ws.send_json({"type": "connected", "username": username})
+        previous = connections.get(device_id)
+        if previous is not None:
+            try:
+                await previous.close(code=4001)
+            except Exception:
+                pass
+        connections[device_id] = ws
+        await ws.send_json({"type": "connected", "device_id": device_id})
 
         while True:
             packet = await ws.receive_json()
             if not isinstance(packet, dict) or packet.get("type") != "message":
                 await ws.send_json({"type": "error", "detail": "Unsupported packet"})
                 continue
-            recipient = packet.get("to")
-            encrypted = packet.get("encrypted")
+
+            room_id = packet.get("room_id")
+            ciphertext = packet.get("ciphertext")
             signature = packet.get("signature")
-            if not isinstance(recipient, str) or not USERNAME_RE.fullmatch(recipient):
-                await ws.send_json({"type": "error", "detail": "Invalid recipient"})
+            if not all(isinstance(v, str) for v in (room_id, ciphertext, signature)):
+                await ws.send_json({"type": "error", "detail": "Malformed packet"})
                 continue
-            if not isinstance(encrypted, str) or not isinstance(signature, str) or len(encrypted) > 180_000 or len(signature) != 128:
-                await ws.send_json({"type": "error", "detail": "Invalid or oversized encrypted payload"})
+            if len(ciphertext) > 131072 or not re.fullmatch(r"[0-9a-fA-F]+", ciphertext) or len(ciphertext) % 2:
+                await ws.send_json({"type": "error", "detail": "Invalid ciphertext"})
                 continue
+            if not HEX_SIGNATURE.fullmatch(signature):
+                await ws.send_json({"type": "error", "detail": "Invalid signature"})
+                continue
+
+            with db() as conn:
+                member = conn.execute(
+                    "SELECT 1 FROM room_members WHERE room_id=? AND device_id=?",
+                    (room_id, device_id),
+                ).fetchone()
+                if member is None:
+                    await ws.send_json({"type": "error", "detail": "Not a member of this room"})
+                    continue
+                peers = conn.execute(
+                    "SELECT device_id FROM room_members WHERE room_id=? AND device_id<>?",
+                    (room_id, device_id),
+                ).fetchall()
+                sender = device_public_keys(conn, device_id)
+
+            signed_data = f"{room_id}:{ciphertext.lower()}".encode("ascii")
             try:
-                VerifyKey(signing_key).verify(bytes.fromhex(encrypted), bytes.fromhex(signature))
+                VerifyKey(bytes.fromhex(sender["signing_public_key"])).verify(
+                    signed_data, bytes.fromhex(signature)
+                )
             except (BadSignatureError, ValueError):
-                await ws.send_json({"type": "error", "detail": "Invalid sender signature"})
+                await ws.send_json({"type": "error", "detail": "Signature verification failed"})
                 continue
-            target = connections.get(recipient)
-            if target is None:
-                await ws.send_json({"type": "not_delivered", "to": recipient, "reason": "recipient_offline"})
-                continue
-            await target.send_json({"type": "message", "from": username, "encrypted": encrypted, "signature": signature, "sender_signing_public_key": signing_key.hex()})
-            await ws.send_json({"type": "sent", "to": recipient})
+
+            delivered = 0
+            for peer_row in peers:
+                peer_id = peer_row["device_id"]
+                target = connections.get(peer_id)
+                if target is not None:
+                    try:
+                        await target.send_json({
+                            "type": "message",
+                            "room_id": room_id,
+                            "from_device_id": device_id,
+                            "ciphertext": ciphertext.lower(),
+                            "signature": signature.lower(),
+                            "sender_signing_public_key": sender["signing_public_key"],
+                        })
+                        delivered += 1
+                    except Exception:
+                        connections.pop(peer_id, None)
+            await ws.send_json({"type": "sent", "delivered": delivered})
+
     except WebSocketDisconnect:
         pass
     except Exception:
@@ -191,5 +299,5 @@ async def websocket_relay(ws: WebSocket) -> None:
         except Exception:
             pass
     finally:
-        if username and connections.get(username) is ws:
-            connections.pop(username, None)
+        if device_id and connections.get(device_id) is ws:
+            connections.pop(device_id, None)
