@@ -44,6 +44,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var leaveButton: Button
     private var voiceSession: VoiceRoomSession? = null
     private var micEnabled = true
+    @Volatile private var activeBaseUrl: String? = null
 
     private val microphonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) connectVoice() else status.text = "برای تماس صوتی باید اجازهٔ میکروفون را بدهی."
@@ -105,7 +106,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun api(path: String, method: String = "GET", body: JSONObject? = null, authenticated: Boolean = true): JSONObject {
-        val builder = Request.Builder().url(baseUrl() + path)
+        val endpoint = activeBaseUrl ?: error("آدرس سرور تنظیم نشده است.")
+        val builder = Request.Builder().url(endpoint + path)
         if (method == "POST") builder.post((body ?: JSONObject()).toString().toRequestBody(jsonType)) else builder.get()
         if (authenticated) {
             val token = vault.load()?.accessToken.orEmpty()
@@ -136,6 +138,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun runTask(progress: String, task: suspend () -> String) {
+        val endpoint = try { baseUrl() } catch (e: Exception) {
+            status.text = e.message ?: "آدرس سرور نامعتبر است."
+            return
+        }
+        activeBaseUrl = endpoint
         status.text = progress
         setBusy(true)
         lifecycleScope.launch {
