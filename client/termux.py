@@ -128,6 +128,20 @@ def create_group(session: dict) -> None:
     print(f"کد دعوت یک‌بارمصرف: {data['invite_code']}")
 
 
+def create_group_invite(session: dict) -> None:
+    rooms = show_rooms(session)
+    if not rooms:
+        return
+    value = input("شماره اتاق گروهی: ").strip()
+    if not value.isdigit() or not 1 <= int(value) <= len(rooms):
+        print("انتخاب نامعتبر است.")
+        return
+    room_id = rooms[int(value) - 1]["room_id"]
+    with api(session) as client:
+        data = request_json(client, "POST", f"/v1/rooms/{room_id}/invites")
+    print(f"کد دعوت جدید: {data['code']} (اعتبار: {data['expires_in']} ثانیه)")
+
+
 def get_rooms(session: dict) -> list[dict]:
     with api(session) as client:
         rows = request_json(client, "GET", "/v1/rooms").get("rooms", [])
@@ -236,8 +250,9 @@ def main() -> None:
         print("\n1) ساخت کد دعوت خصوصی")
         print("2) ورود با کد دعوت")
         print("3) ساخت اتاق گروهی")
-        print("4) نمایش اتاق‌ها")
-        print("5) ورود به چت")
+        print("4) ساخت کد دعوت بیشتر برای گروه")
+        print("5) نمایش اتاق‌ها")
+        print("6) ورود به چت")
         print("0) خروج")
         choice = input("انتخاب: ").strip()
         try:
@@ -248,8 +263,10 @@ def main() -> None:
             elif choice == "3":
                 create_group(session)
             elif choice == "4":
-                show_rooms(session)
+                create_group_invite(session)
             elif choice == "5":
+                show_rooms(session)
+            elif choice == "6":
                 choose_chat(session, box_private, signing_private)
             elif choice == "0":
                 break

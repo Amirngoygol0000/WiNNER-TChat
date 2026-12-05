@@ -109,3 +109,43 @@ def test_voice_token_requires_server_configuration():
     created = client.post("/v1/rooms", headers=auth(owner["access_token"]), json={})
     response = client.post(f"/v1/rooms/{created.json()['room_id']}/voice-token", headers=auth(owner["access_token"]))
     assert response.status_code == 503
+
+
+def test_group_ciphertexts_are_delivered_only_to_their_recipient():
+    owner, owner_signing = enroll()
+    created = client.post("/v1/rooms", headers=auth(owner["access_token"]), json={"name": "Relay test"})
+    room_id = created.json()["room_id"]
+    second, _ = enroll()
+    accepted = client.post("/v1/invites/accept", headers=auth(second["access_token"]), json={"code": created.json()["invite_code"]})
+    assert accepted.status_code == 200
+    third, _ = enroll()
+    invite = client.post(f"/v1/rooms/{room_id}/invites", headers=auth(owner["access_token"]))
+    accepted_third = client.post("/v1/invites/accept", headers=auth(third["access_token"]), json={"code": invite.json()["code"]})
+    assert accepted_third.status_code == 200
+
+    cipher_second = "ab" * 40
+    cipher_third = "cd" * 40
+    packet = {
+        "type": "message",
+        "room_id": room_id,
+        "ciphertexts": {
+            second["device_id"]: {"ciphertext": cipher_second, "signature": owner_signing.sign(f"{room_id}:{cipher_second}".encode("ascii")).signature.hex()},
+            third["device_id"]: {"ciphertext": cipher_third, "signature": owner_signing.sign(f"{room_id}:{cipher_third}".encode("ascii")).signature.hex()},
+        },
+    }
+    with client.websocket_connect("/v1/ws") as ws_owner:
+        ws_owner.send_json({"token": owner["access_token"]})
+        assert ws_owner.receive_json()["type"] == "connected"
+        with client.websocket_connect("/v1/ws") as ws_second:
+            ws_second.send_json({"token": second["access_token"]})
+            assert ws_second.receive_json()["type"] == "connected"
+            with client.websocket_connect("/v1/ws") as ws_third:
+                ws_third.send_json({"token": third["access_token"]})
+                assert ws_third.receive_json()["type"] == "connected"
+                ws_owner.send_json(packet)
+                delivered_second = ws_second.receive_json()
+                delivered_third = ws_third.receive_json()
+                assert delivered_second["ciphertext"] == cipher_second
+                assert delivered_third["ciphertext"] == cipher_third
+                assert delivered_second["from_device_id"] == owner["device_id"]
+                assert delivered_third["from_device_id"] == owner["device_id"]
