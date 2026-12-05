@@ -1,25 +1,38 @@
-# WiNNER TChat Android app (scaffold)
+# WiNNER TChat Android app (early scaffold)
 
-This is the native Android UI direction selected for the project. It is an early scaffold, not a working messenger.
+This is the native Android client project. It is not yet a complete messaging app.
 
-## Open in Android Studio
+## Build locally
 
-Open the `android/` directory as a project and let Gradle sync. The project uses Android Gradle Plugin 8.7.3, Kotlin 2.0.21, compile SDK 35, and minimum Android API 26.
+1. Install Android Studio with Android SDK Platform 35 and a Java 17 runtime.
+2. Open the `android/` directory in Android Studio.
+3. Allow Gradle sync to finish.
+4. Select the `app` run configuration and run it on an Android 8.0+ device or emulator.
 
-## Current state
+For a command-line debug build, from the repository root run:
 
-- Minimal native Android entry screen.
-- Local AndroidX BiometricPrompt flow using strong biometrics or device credential.
-- No fingerprint image/template or biometric secret is sent to any server.
-- Internet permission is declared; cleartext HTTP is disabled.
+```powershell
+gradle -p android assembleDebug
+```
+
+The APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`.
+
+## Automated build
+
+GitHub Actions runs an Android debug build when Android files change. Open the repository's **Actions → Android debug build** workflow. A successful run publishes the debug APK as an artifact for seven days. This is a development build, not a signed production release.
+
+## Current Android functionality
+
+- Native entry screen.
+- Local AndroidX BiometricPrompt demonstration.
+- No fingerprint template or biometric data is uploaded.
 
 ## Not implemented yet
 
-- Device-generated messaging identity and Android Keystore-backed private-key protection.
-- Invite-code creation and resolution.
-- Authenticated WebSocket connection to the cloud relay.
-- End-to-end encrypted live chat and contact verification UI.
-- Anti-abuse controls. Biometrics are a local device-unlock signal, not remote proof that a human is not a bot.
-- Production security review, automated tests, and signed release build.
+- Device key generation, secure key storage, and server enrollment.
+- Backend connection, invite creation/acceptance, and room list.
+- Live text messaging and message synchronization.
+- LiveKit voice room connection.
+- Production-grade end-to-end encryption, abuse controls, and release signing.
 
-The Python/Termux code is still an early prototype. Do not treat either project as production-ready or use it for sensitive conversations.
+The current UI must not be treated as a finished or production-ready messenger.
