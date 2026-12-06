@@ -7,9 +7,10 @@ import sqlite3
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterator, Optional
+from typing import Iterator, Literal, Optional
 
 import jwt
+import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
 from nacl.exceptions import BadSignatureError
@@ -80,6 +81,12 @@ def startup() -> None:
             deleted_by TEXT
         );
         CREATE INDEX IF NOT EXISTS idx_messages_room_time ON messages(room_id, created_at);
+        CREATE TABLE IF NOT EXISTS ai_requests (
+            request_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            device_id TEXT NOT NULL REFERENCES devices(device_id),
+            created_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_ai_requests_device_time ON ai_requests(device_id, created_at);
         CREATE TABLE IF NOT EXISTS admin_audit (
             audit_id INTEGER PRIMARY KEY AUTOINCREMENT,
             admin_device TEXT NOT NULL REFERENCES devices(device_id),
@@ -154,6 +161,15 @@ class MessageCreate(BaseModel):
     signature: str = Field(min_length=128, max_length=128)
 
 
+class AIMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=4000)
+
+
+class AIChatRequest(BaseModel):
+    messages: list[AIMessage] = Field(min_length=1, max_length=12)
+
+
 class InviteAccept(BaseModel):
     code: str = Field(min_length=8, max_length=8, pattern=r"^[A-HJ-NP-Z2-9]{8}$")
 
@@ -211,6 +227,62 @@ def device_public_keys(conn: sqlite3.Connection, device_id: str) -> dict:
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok", "service": "winner-tchat-relay", "version": "0.3.0"}
+
+
+@app.post("/v1/ai/chat")
+async def ai_chat(body: AIChatRequest, device_id: str = Depends(current_device)) -> dict:
+    api_key = os.getenv("OPENROUTER_API_KEY", "").strip()
+    if not api_key:
+        raise HTTPException(status_code=503, detail="AI service is not configured")
+    model = os.getenv("OPENROUTER_MODEL", "openrouter/free").strip() or "openrouter/free"
+    if len(body.messages) > 12:
+        raise HTTPException(status_code=422, detail="Too many conversation messages")
+    if body.messages[-1].role != "user":
+        raise HTTPException(status_code=422, detail="The final conversation message must be from the user")
+    if sum(len(item.content) for item in body.messages) > 12000:
+        raise HTTPException(status_code=422, detail="Conversation is too long")
+    messages = [{"role": "system", "content": "You are WiNNER TChat AI, a helpful assistant. Reply in the language used by the user unless asked otherwise. Be accurate, concise, and age-appropriate."}]
+    messages.extend({"role": item.role, "content": item.content.strip()} for item in body.messages)
+    if not messages[-1]["content"]:
+        raise HTTPException(status_code=422, detail="Message cannot be empty")
+
+    now = int(time.time())
+    with db() as conn:
+        conn.execute("DELETE FROM ai_requests WHERE created_at < ?", (now - 86400,))
+        minute_count = conn.execute("SELECT COUNT(*) FROM ai_requests WHERE device_id=? AND created_at>=?", (device_id, now - 60)).fetchone()[0]
+        day_count = conn.execute("SELECT COUNT(*) FROM ai_requests WHERE device_id=? AND created_at>=?", (device_id, now - 86400)).fetchone()[0]
+        if minute_count >= 10 or day_count >= 80:
+            raise HTTPException(status_code=429, detail="AI request limit reached; try again later")
+        conn.execute("INSERT INTO ai_requests(device_id, created_at) VALUES(?,?)", (device_id, now))
+
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(45.0, connect=10.0)) as client:
+            response = await client.post(
+                "https://openrouter.ai/api/v1/chat/completions",
+                headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json", "X-OpenRouter-Title": "WiNNER TChat"},
+                json={"model": model, "messages": messages, "max_tokens": 700, "temperature": 0.7},
+            )
+    except httpx.TimeoutException:
+        raise HTTPException(status_code=504, detail="AI provider timed out")
+    except httpx.HTTPError:
+        raise HTTPException(status_code=502, detail="Could not reach AI provider")
+
+    try:
+        data = response.json()
+    except ValueError:
+        raise HTTPException(status_code=502, detail="AI provider returned an invalid response")
+    if response.status_code >= 400:
+        error = data.get("error", {}) if isinstance(data, dict) else {}
+        message = error.get("message", "AI provider rejected the request") if isinstance(error, dict) else "AI provider rejected the request"
+        raise HTTPException(status_code=502, detail=str(message)[:240])
+    choices = data.get("choices", []) if isinstance(data, dict) else []
+    if not choices or not isinstance(choices[0], dict):
+        raise HTTPException(status_code=502, detail="AI provider returned no answer")
+    message = choices[0].get("message")
+    answer = message.get("content") if isinstance(message, dict) else None
+    if not isinstance(answer, str) or not answer.strip():
+        raise HTTPException(status_code=502, detail="AI provider returned an empty answer")
+    return {"reply": answer.strip(), "model": data.get("model", model)}
 
 
 @app.post("/v1/devices", status_code=201)

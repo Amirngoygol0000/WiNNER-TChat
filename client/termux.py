@@ -309,6 +309,30 @@ def admin_panel(session: dict) -> None:
             print("خطا:", exc)
 
 
+def ai_chat(session: dict) -> None:
+    print("\n=== WiNNER TChat AI ===")
+    print("گفتگو با /exit پایان می‌یابد. تاریخچه فقط تا پایان همین نشست در حافظهٔ کلاینت می‌ماند.")
+    history: list[dict[str, str]] = []
+    while True:
+        prompt = input("\nYou > ").strip()
+        if prompt == "/exit":
+            return
+        if not prompt:
+            continue
+        history.append({"role": "user", "content": prompt})
+        try:
+            with api(session) as client:
+                result = request_json(client, "POST", "/v1/ai/chat", json={"messages": history[-12:]})
+            reply = result.get("reply", "")
+            if not reply:
+                raise RuntimeError("پاسخ خالی از سرویس هوش مصنوعی دریافت شد")
+            history.append({"role": "assistant", "content": reply})
+            print(f"\nWiNNER AI > {reply}")
+        except (RuntimeError, httpx.HTTPError) as exc:
+            print("خطای هوش مصنوعی:", exc)
+            history.pop()
+
+
 def main() -> None:
     print("WiNNER TChat — کلاینت آزمایشی Termux")
     session = setup()
@@ -322,6 +346,7 @@ def main() -> None:
         print("5) نمایش اتاق‌ها")
         print("6) ورود به چت")
         print("7) پنل مدیریت")
+        print("8) گفتگو با هوش مصنوعی (/ai)")
         print("0) خروج")
         choice = input("انتخاب: ").strip()
         try:
@@ -337,6 +362,8 @@ def main() -> None:
                 show_rooms(session)
             elif choice == "6":
                 choose_chat(session, box_private, signing_private)
+            elif choice in ("8", "/ai"):
+                ai_chat(session)
             elif choice == "7":
                 admin_panel(session)
             elif choice == "0":
