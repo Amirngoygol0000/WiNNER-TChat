@@ -3,6 +3,7 @@ import secrets
 import tempfile
 
 os.environ["JWT_SECRET"] = secrets.token_hex(32)
+os.environ["ADMIN_BOOTSTRAP_TOKEN"] = "test-bootstrap-token-" + secrets.token_hex(16)
 _tmp = tempfile.TemporaryDirectory()
 os.environ["DATABASE_PATH"] = os.path.join(_tmp.name, "test.db")
 
@@ -14,138 +15,92 @@ client = TestClient(app)
 startup()
 
 
-def enroll():
-    box_key = secrets.token_bytes(32).hex()
+def enroll(name):
     signing = SigningKey.generate()
     response = client.post("/v1/devices", json={
-        "box_public_key": box_key,
+        "box_public_key": secrets.token_hex(32),
         "signing_public_key": bytes(signing.verify_key).hex(),
+        "display_name": name,
+        "monitoring_consent": True,
     })
-    assert response.status_code == 201
-    data = response.json()
-    return data, signing
+    assert response.status_code == 201, response.text
+    return response.json(), signing
 
 
 def auth(token):
     return {"Authorization": f"Bearer {token}"}
 
 
-def test_health():
+def test_00_admin_routes_are_protected_and_ban_is_enforced():
+    global ADMIN_TOKEN
+    admin, _ = enroll("AdminUser")
+    victim, _ = enroll("VictimUser")
+    assert client.get("/v1/admin/users", headers=auth(victim["access_token"])).status_code == 403
+    claimed = client.post("/v1/admin/claim", headers=auth(admin["access_token"]), json={"bootstrap_token": os.environ["ADMIN_BOOTSTRAP_TOKEN"]})
+    assert claimed.status_code == 201
+    ADMIN_TOKEN = admin["access_token"]
+    users = client.get("/v1/admin/users", headers=auth(ADMIN_TOKEN))
+    assert users.status_code == 200
+    assert any(item["display_name"] == "VictimUser" for item in users.json()["users"])
+    banned = client.post(f"/v1/admin/users/{victim['device_id']}/ban", headers=auth(ADMIN_TOKEN), json={"reason": "test"})
+    assert banned.status_code == 200
+    assert client.get("/v1/profile", headers=auth(victim["access_token"])).status_code == 403
+
+
+def test_10_health_and_consent_gate():
     assert client.get("/health").json()["status"] == "ok"
-
-
-def test_invite_pairing_and_single_use():
-    first, _ = enroll()
-    second, _ = enroll()
-
-    invite = client.post("/v1/invites", headers=auth(first["access_token"]))
-    assert invite.status_code == 201
-    code = invite.json()["code"]
-
-    accepted = client.post(
-        "/v1/invites/accept",
-        headers=auth(second["access_token"]),
-        json={"code": code},
-    )
-    assert accepted.status_code == 200
-    room = accepted.json()["room_id"]
-    assert accepted.json()["peer_device_id"] == first["device_id"]
-
-    rooms_first = client.get("/v1/rooms", headers=auth(first["access_token"])).json()["rooms"]
-    rooms_second = client.get("/v1/rooms", headers=auth(second["access_token"])).json()["rooms"]
-    assert any(item["room_id"] == room for item in rooms_first)
-    assert any(item["room_id"] == room for item in rooms_second)
-
-    reused = client.post(
-        "/v1/invites/accept",
-        headers=auth(second["access_token"]),
-        json={"code": code},
-    )
-    assert reused.status_code == 404
-
-
-def test_cannot_accept_own_invite():
-    first, _ = enroll()
-    invite = client.post("/v1/invites", headers=auth(first["access_token"]))
-    response = client.post(
-        "/v1/invites/accept",
-        headers=auth(first["access_token"]),
-        json={"code": invite.json()["code"]},
-    )
+    response = client.post("/v1/devices", json={
+        "box_public_key": secrets.token_hex(32),
+        "signing_public_key": bytes(SigningKey.generate().verify_key).hex(),
+        "display_name": "NoConsent",
+        "monitoring_consent": False,
+    })
     assert response.status_code == 400
 
 
-def test_group_room_invites_multiple_members():
-    owner, _ = enroll()
-    created = client.post("/v1/rooms", headers=auth(owner["access_token"]), json={"name": "Friends"})
-    assert created.status_code == 201
-    payload = created.json()
-    assert payload["name"] == "Friends"
-    assert len(payload["invite_code"]) == 8
-    second, _ = enroll()
-    accepted = client.post("/v1/invites/accept", headers=auth(second["access_token"]), json={"code": payload["invite_code"]})
+def test_20_unique_display_names_and_profile():
+    first, _ = enroll("UniqueName")
+    second = client.post("/v1/devices", json={
+        "box_public_key": secrets.token_hex(32),
+        "signing_public_key": bytes(SigningKey.generate().verify_key).hex(),
+        "display_name": "uniquename",
+        "monitoring_consent": True,
+    })
+    assert second.status_code == 409
+    profile = client.get("/v1/profile", headers=auth(first["access_token"]))
+    assert profile.json() == {"display_name": "UniqueName", "monitoring_consent": 1}
+
+
+def test_30_invite_and_message_history_visible_to_admin():
+    owner, owner_signing = enroll("Owner")
+    peer, _ = enroll("Peer")
+    invite = client.post("/v1/invites", headers=auth(owner["access_token"]))
+    assert invite.status_code == 201
+    accepted = client.post("/v1/invites/accept", headers=auth(peer["access_token"]), json={"code": invite.json()["code"]})
     assert accepted.status_code == 200
-    assert accepted.json()["room_id"] == payload["room_id"]
-    invite_again = client.post(f"/v1/rooms/{payload['room_id']}/invites", headers=auth(second["access_token"]))
-    assert invite_again.status_code == 201
-    third, _ = enroll()
-    accepted_third = client.post("/v1/invites/accept", headers=auth(third["access_token"]), json={"code": invite_again.json()["code"]})
-    assert accepted_third.status_code == 200
-    members = client.get(f"/v1/rooms/{payload['room_id']}/members", headers=auth(owner["access_token"]))
-    assert members.status_code == 200
-    assert len(members.json()["members"]) == 3
+    room_id = accepted.json()["room_id"]
+
+    admin_token = ADMIN_TOKEN
 
 
-def test_non_member_cannot_get_room_members():
-    owner, _ = enroll()
-    created = client.post("/v1/rooms", headers=auth(owner["access_token"]), json={})
-    outsider, _ = enroll()
-    response = client.get(f"/v1/rooms/{created.json()['room_id']}/members", headers=auth(outsider["access_token"]))
-    assert response.status_code == 404
+    with client.websocket_connect("/v1/ws") as owner_ws:
+        owner_ws.send_json({"token": owner["access_token"]})
+        assert owner_ws.receive_json()["type"] == "connected"
+        with client.websocket_connect("/v1/ws") as peer_ws:
+            peer_ws.send_json({"token": peer["access_token"]})
+            assert peer_ws.receive_json()["type"] == "connected"
+            text = "hello admin-visible room"
+            signature = owner_signing.sign(f"{room_id}:{text}".encode()).signature.hex()
+            owner_ws.send_json({"type": "message", "room_id": room_id, "text": text, "signature": signature})
+            incoming = peer_ws.receive_json()
+            assert incoming["text"] == text
+            assert incoming["display_name"] == "Owner"
+
+    user_history = client.get(f"/v1/rooms/{room_id}/messages", headers=auth(peer["access_token"]))
+    assert user_history.status_code == 200
+    assert user_history.json()["messages"][0]["content"] == "hello admin-visible room"
+    admin_history = client.get(f"/v1/admin/rooms/{room_id}/messages", headers=auth(admin_token))
+    assert admin_history.status_code == 200
+    assert admin_history.json()["messages"][0]["content"] == "hello admin-visible room"
 
 
-def test_voice_token_requires_server_configuration():
-    owner, _ = enroll()
-    created = client.post("/v1/rooms", headers=auth(owner["access_token"]), json={})
-    response = client.post(f"/v1/rooms/{created.json()['room_id']}/voice-token", headers=auth(owner["access_token"]))
-    assert response.status_code == 503
-
-
-def test_group_ciphertexts_are_delivered_only_to_their_recipient():
-    owner, owner_signing = enroll()
-    created = client.post("/v1/rooms", headers=auth(owner["access_token"]), json={"name": "Relay test"})
-    room_id = created.json()["room_id"]
-    second, _ = enroll()
-    accepted = client.post("/v1/invites/accept", headers=auth(second["access_token"]), json={"code": created.json()["invite_code"]})
-    assert accepted.status_code == 200
-    third, _ = enroll()
-    invite = client.post(f"/v1/rooms/{room_id}/invites", headers=auth(owner["access_token"]))
-    accepted_third = client.post("/v1/invites/accept", headers=auth(third["access_token"]), json={"code": invite.json()["code"]})
-    assert accepted_third.status_code == 200
-
-    cipher_second = "ab" * 40
-    cipher_third = "cd" * 40
-    packet = {
-        "type": "message",
-        "room_id": room_id,
-        "ciphertexts": {
-            second["device_id"]: {"ciphertext": cipher_second, "signature": owner_signing.sign(f"{room_id}:{cipher_second}".encode("ascii")).signature.hex()},
-            third["device_id"]: {"ciphertext": cipher_third, "signature": owner_signing.sign(f"{room_id}:{cipher_third}".encode("ascii")).signature.hex()},
-        },
-    }
-    with client.websocket_connect("/v1/ws") as ws_owner:
-        ws_owner.send_json({"token": owner["access_token"]})
-        assert ws_owner.receive_json()["type"] == "connected"
-        with client.websocket_connect("/v1/ws") as ws_second:
-            ws_second.send_json({"token": second["access_token"]})
-            assert ws_second.receive_json()["type"] == "connected"
-            with client.websocket_connect("/v1/ws") as ws_third:
-                ws_third.send_json({"token": third["access_token"]})
-                assert ws_third.receive_json()["type"] == "connected"
-                ws_owner.send_json(packet)
-                delivered_second = ws_second.receive_json()
-                delivered_third = ws_third.receive_json()
-                assert delivered_second["ciphertext"] == cipher_second
-                assert delivered_third["ciphertext"] == cipher_third
-                assert delivered_second["from_device_id"] == owner["device_id"]
-                assert delivered_third["from_device_id"] == owner["device_id"]

@@ -60,6 +60,32 @@ def startup() -> None:
             device_id TEXT PRIMARY KEY,
             box_public_key TEXT NOT NULL,
             signing_public_key TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            display_name TEXT,
+            monitoring_consent INTEGER NOT NULL DEFAULT 0,
+            banned_at INTEGER,
+            ban_reason TEXT
+        );
+        CREATE TABLE IF NOT EXISTS admin_devices (
+            device_id TEXT PRIMARY KEY REFERENCES devices(device_id),
+            granted_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS messages (
+            message_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            room_id TEXT NOT NULL REFERENCES rooms(room_id),
+            sender_device TEXT NOT NULL REFERENCES devices(device_id),
+            content TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            deleted_at INTEGER,
+            deleted_by TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_messages_room_time ON messages(room_id, created_at);
+        CREATE TABLE IF NOT EXISTS admin_audit (
+            audit_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            admin_device TEXT NOT NULL REFERENCES devices(device_id),
+            action TEXT NOT NULL,
+            target TEXT,
+            details TEXT NOT NULL DEFAULT '',
             created_at INTEGER NOT NULL
         );
         CREATE TABLE IF NOT EXISTS invites (
@@ -81,6 +107,16 @@ def startup() -> None:
         );
         CREATE INDEX IF NOT EXISTS idx_invites_expiry ON invites(expires_at);
         """)
+        device_columns = {row[1] for row in conn.execute("PRAGMA table_info(devices)")}
+        for column, definition in {
+            "display_name": "TEXT",
+            "monitoring_consent": "INTEGER NOT NULL DEFAULT 0",
+            "banned_at": "INTEGER",
+            "ban_reason": "TEXT",
+        }.items():
+            if column not in device_columns:
+                conn.execute(f"ALTER TABLE devices ADD COLUMN {column} {definition}")
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_devices_display_name_unique ON devices(lower(display_name)) WHERE display_name IS NOT NULL")
         invite_columns = {row[1] for row in conn.execute("PRAGMA table_info(invites)")}
         if "room_id" not in invite_columns:
             conn.execute("ALTER TABLE invites ADD COLUMN room_id TEXT REFERENCES rooms(room_id)")
@@ -92,10 +128,30 @@ def startup() -> None:
 class DeviceCreate(BaseModel):
     box_public_key: str = Field(min_length=64, max_length=64)
     signing_public_key: str = Field(min_length=64, max_length=64)
+    display_name: str = Field(min_length=2, max_length=24)
+    monitoring_consent: bool
 
 
 class RoomCreate(BaseModel):
     name: str = Field(default="Voice & chat room", min_length=1, max_length=48)
+
+
+class ProfileUpdate(BaseModel):
+    display_name: str = Field(min_length=2, max_length=24)
+    monitoring_consent: bool
+
+
+class AdminClaim(BaseModel):
+    bootstrap_token: str = Field(min_length=24, max_length=256)
+
+
+class AdminAction(BaseModel):
+    reason: str = Field(default="", max_length=240)
+
+
+class MessageCreate(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+    signature: str = Field(min_length=128, max_length=128)
 
 
 class InviteAccept(BaseModel):
@@ -122,16 +178,25 @@ def token_device(token: str) -> str:
         raise HTTPException(status_code=401, detail="Invalid or expired device token")
 
 
-def current_device(authorization: Optional[str] = Header(default=None)) -> str:
+def authenticated_device(authorization: Optional[str] = Header(default=None)) -> str:
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Device token required")
     device_id = token_device(authorization[7:])
     with db() as conn:
-        exists = conn.execute("SELECT 1 FROM devices WHERE device_id=?", (device_id,)).fetchone()
-    if exists is None:
+        row = conn.execute("SELECT banned_at FROM devices WHERE device_id=?", (device_id,)).fetchone()
+    if row is None:
         raise HTTPException(status_code=401, detail="Unknown device")
+    if row["banned_at"] is not None:
+        raise HTTPException(status_code=403, detail="This account is suspended")
     return device_id
 
+
+def current_device(device_id: str = Depends(authenticated_device)) -> str:
+    with db() as conn:
+        row = conn.execute("SELECT display_name, monitoring_consent FROM devices WHERE device_id=?", (device_id,)).fetchone()
+    if row is None or not row["display_name"] or not row["monitoring_consent"]:
+        raise HTTPException(status_code=409, detail="Complete your display name and accept the monitoring notice first")
+    return device_id
 
 def device_public_keys(conn: sqlite3.Connection, device_id: str) -> dict:
     row = conn.execute(
@@ -152,11 +217,19 @@ def health() -> dict:
 def create_device(body: DeviceCreate) -> dict:
     if not HEX_32.fullmatch(body.box_public_key) or not HEX_32.fullmatch(body.signing_public_key):
         raise HTTPException(status_code=400, detail="Public keys must be 32-byte hexadecimal values")
+    if not body.monitoring_consent:
+        raise HTTPException(status_code=400, detail="Monitoring notice must be accepted to create an account")
+    if not re.fullmatch(r"[\w .-]{2,24}", body.display_name.strip(), flags=re.UNICODE):
+        raise HTTPException(status_code=400, detail="Display name must be 2-24 letters, digits, spaces, dots or hyphens")
+    with db() as conn:
+        duplicate = conn.execute("SELECT 1 FROM devices WHERE lower(display_name)=lower(?)", (body.display_name.strip(),)).fetchone()
+    if duplicate:
+        raise HTTPException(status_code=409, detail="Display name is already in use")
     device_id = secrets.token_hex(16)
     with db() as conn:
         conn.execute(
-            "INSERT INTO devices(device_id, box_public_key, signing_public_key, created_at) VALUES(?,?,?,?)",
-            (device_id, body.box_public_key.lower(), body.signing_public_key.lower(), int(time.time())),
+            "INSERT INTO devices(device_id, box_public_key, signing_public_key, created_at, display_name, monitoring_consent) VALUES(?,?,?,?,?,?)",
+            (device_id, body.box_public_key.lower(), body.signing_public_key.lower(), int(time.time()), body.display_name.strip(), int(body.monitoring_consent)),
         )
     return {
         "device_id": device_id,
@@ -164,6 +237,148 @@ def create_device(body: DeviceCreate) -> dict:
         "token_type": "bearer",
         "expires_in": JWT_TTL_HOURS * 3600,
     }
+
+
+@app.get("/v1/profile")
+def get_profile(device_id: str = Depends(authenticated_device)) -> dict:
+    with db() as conn:
+        row = conn.execute("SELECT display_name, monitoring_consent FROM devices WHERE device_id=?", (device_id,)).fetchone()
+    return dict(row)
+
+
+@app.post("/v1/profile")
+def update_profile(body: ProfileUpdate, device_id: str = Depends(authenticated_device)) -> dict:
+    name = body.display_name.strip()
+    if not body.monitoring_consent:
+        raise HTTPException(status_code=400, detail="Monitoring notice acceptance is required")
+    if not re.fullmatch(r"[\w .-]{2,24}", name, flags=re.UNICODE):
+        raise HTTPException(status_code=400, detail="Display name must be 2-24 letters, digits, spaces, dots or hyphens")
+    with db() as conn:
+        duplicate = conn.execute("SELECT 1 FROM devices WHERE lower(display_name)=lower(?) AND device_id<>?", (name, device_id)).fetchone()
+        if duplicate:
+            raise HTTPException(status_code=409, detail="Display name is already in use")
+        conn.execute("UPDATE devices SET display_name=?, monitoring_consent=1 WHERE device_id=?", (name, device_id))
+    return {"display_name": name, "monitoring_consent": True}
+
+
+def require_admin(device_id: str = Depends(current_device)) -> str:
+    with db() as conn:
+        row = conn.execute("SELECT 1 FROM admin_devices WHERE device_id=?", (device_id,)).fetchone()
+    if row is None:
+        raise HTTPException(status_code=403, detail="Administrator access required")
+    return device_id
+
+
+@app.post("/v1/admin/claim", status_code=201)
+def claim_admin(body: AdminClaim, device_id: str = Depends(current_device)) -> dict:
+    configured = os.getenv("ADMIN_BOOTSTRAP_TOKEN", "")
+    if len(configured) < 24 or not secrets.compare_digest(configured, body.bootstrap_token):
+        raise HTTPException(status_code=403, detail="Invalid or disabled admin bootstrap token")
+    with db() as conn:
+        claimed = conn.execute("SELECT 1 FROM admin_audit WHERE action='bootstrap_claimed' LIMIT 1").fetchone()
+        if claimed:
+            raise HTTPException(status_code=409, detail="Admin bootstrap has already been claimed")
+        conn.execute("INSERT OR IGNORE INTO admin_devices(device_id, granted_at) VALUES(?,?)", (device_id, int(time.time())))
+        conn.execute("INSERT INTO admin_audit(admin_device, action, target, details, created_at) VALUES(?,?,?,?,?)", (device_id, "bootstrap_claimed", device_id, "Initial administrator claimed bootstrap access", int(time.time())))
+    return {"admin": True, "message": "Administrator access granted"}
+
+
+@app.get("/v1/admin/users")
+def admin_users(admin_id: str = Depends(require_admin)) -> dict:
+    with db() as conn:
+        rows = conn.execute("SELECT device_id, display_name, created_at, banned_at, ban_reason FROM devices ORDER BY created_at DESC").fetchall()
+    return {"users": [{**dict(row), "online": row["device_id"] in connections} for row in rows]}
+
+
+@app.get("/v1/admin/rooms")
+def admin_rooms(admin_id: str = Depends(require_admin)) -> dict:
+    with db() as conn:
+        rows = conn.execute("SELECT r.room_id, r.name, r.created_at, COUNT(m.device_id) AS member_count FROM rooms r LEFT JOIN room_members m ON m.room_id=r.room_id GROUP BY r.room_id ORDER BY r.created_at DESC").fetchall()
+    return {"rooms": [dict(row) for row in rows]}
+
+
+@app.get("/v1/admin/rooms/{room_id}/messages")
+def admin_room_messages(room_id: str, limit: int = 200, admin_id: str = Depends(require_admin)) -> dict:
+    limit = max(1, min(limit, 500))
+    with db() as conn:
+        rows = conn.execute("SELECT x.message_id, x.room_id, x.content, x.created_at, x.deleted_at, d.display_name, x.sender_device FROM messages x JOIN devices d ON d.device_id=x.sender_device WHERE x.room_id=? ORDER BY x.created_at DESC LIMIT ?", (room_id, limit)).fetchall()
+    return {"messages": [dict(row) for row in reversed(rows)]}
+
+
+@app.delete("/v1/admin/messages/{message_id}")
+def admin_delete_message(message_id: int, admin_id: str = Depends(require_admin)) -> dict:
+    now = int(time.time())
+    with db() as conn:
+        changed = conn.execute("UPDATE messages SET deleted_at=?, deleted_by=? WHERE message_id=? AND deleted_at IS NULL", (now, admin_id, message_id)).rowcount
+        if not changed:
+            raise HTTPException(status_code=404, detail="Message not found or already deleted")
+        conn.execute("INSERT INTO admin_audit(admin_device, action, target, details, created_at) VALUES(?,?,?,?,?)", (admin_id, "delete_message", str(message_id), "Message content hidden from user history", now))
+    return {"deleted": True}
+
+
+@app.post("/v1/admin/users/{target_id}/kick")
+async def admin_kick_user(target_id: str, body: AdminAction, admin_id: str = Depends(require_admin)) -> dict:
+    if target_id == admin_id:
+        raise HTTPException(status_code=400, detail="Cannot kick yourself")
+    target = connections.pop(target_id, None)
+    if target is not None:
+        try:
+            await target.close(code=4403, reason="Disconnected by administrator")
+        except Exception:
+            pass
+    with db() as conn:
+        conn.execute("INSERT INTO admin_audit(admin_device, action, target, details, created_at) VALUES(?,?,?,?,?)", (admin_id, "kick_user", target_id, body.reason, int(time.time())))
+    return {"kicked": True, "was_online": target is not None}
+
+
+@app.post("/v1/admin/users/{target_id}/ban")
+async def admin_ban_user(target_id: str, body: AdminAction, admin_id: str = Depends(require_admin)) -> dict:
+    if target_id == admin_id:
+        raise HTTPException(status_code=400, detail="Cannot ban yourself")
+    now = int(time.time())
+    with db() as conn:
+        exists = conn.execute("SELECT 1 FROM devices WHERE device_id=?", (target_id,)).fetchone()
+        if not exists:
+            raise HTTPException(status_code=404, detail="User not found")
+        conn.execute("UPDATE devices SET banned_at=?, ban_reason=? WHERE device_id=?", (now, body.reason, target_id))
+        conn.execute("INSERT INTO admin_audit(admin_device, action, target, details, created_at) VALUES(?,?,?,?,?)", (admin_id, "ban_user", target_id, body.reason, now))
+    target = connections.pop(target_id, None)
+    if target is not None:
+        try:
+            await target.close(code=4403, reason="Account suspended")
+        except Exception:
+            pass
+    return {"banned": True}
+
+
+@app.post("/v1/admin/users/{target_id}/unban")
+def admin_unban_user(target_id: str, body: AdminAction, admin_id: str = Depends(require_admin)) -> dict:
+    now = int(time.time())
+    with db() as conn:
+        changed = conn.execute("UPDATE devices SET banned_at=NULL, ban_reason=NULL WHERE device_id=? AND banned_at IS NOT NULL", (target_id,)).rowcount
+        if not changed:
+            raise HTTPException(status_code=404, detail="Banned user not found")
+        conn.execute("INSERT INTO admin_audit(admin_device, action, target, details, created_at) VALUES(?,?,?,?,?)", (admin_id, "unban_user", target_id, body.reason, now))
+    return {"unbanned": True}
+
+
+@app.get("/v1/admin/audit")
+def admin_audit(limit: int = 100, admin_id: str = Depends(require_admin)) -> dict:
+    limit = max(1, min(limit, 500))
+    with db() as conn:
+        rows = conn.execute("SELECT audit_id, admin_device, action, target, details, created_at FROM admin_audit ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
+    return {"events": [dict(row) for row in rows]}
+
+
+@app.get("/v1/rooms/{room_id}/messages")
+def room_messages(room_id: str, limit: int = 100, device_id: str = Depends(current_device)) -> dict:
+    limit = max(1, min(limit, 200))
+    with db() as conn:
+        member = conn.execute("SELECT 1 FROM room_members WHERE room_id=? AND device_id=?", (room_id, device_id)).fetchone()
+        if not member:
+            raise HTTPException(status_code=404, detail="Room not found")
+        rows = conn.execute("SELECT x.message_id, x.content, x.created_at, d.display_name FROM messages x JOIN devices d ON d.device_id=x.sender_device WHERE x.room_id=? AND x.deleted_at IS NULL ORDER BY x.created_at DESC LIMIT ?", (room_id, limit)).fetchall()
+    return {"messages": [dict(row) for row in reversed(rows)]}
 
 
 @app.post("/v1/invites", status_code=201)
@@ -230,7 +445,7 @@ def accept_invite(body: InviteAccept, device_id: str = Depends(current_device)) 
 def list_rooms(device_id: str = Depends(current_device)) -> dict:
     with db() as conn:
         rows = conn.execute("""
-            SELECT r.room_id, r.created_at, r.name, d.device_id AS peer_device_id,
+            SELECT r.room_id, r.created_at, r.name, d.device_id AS peer_device_id, d.display_name AS peer_display_name,
                    d.box_public_key, d.signing_public_key
             FROM room_members mine
             JOIN rooms r ON r.room_id=mine.room_id
@@ -293,7 +508,7 @@ def list_room_members(room_id: str, device_id: str = Depends(current_device)) ->
         if allowed is None:
             raise HTTPException(status_code=404, detail="Room not found")
         rows = conn.execute(
-            "SELECT d.device_id, d.box_public_key, d.signing_public_key FROM room_members m "
+            "SELECT d.device_id, d.box_public_key, d.signing_public_key, d.display_name FROM room_members m "
             "JOIN devices d ON d.device_id=m.device_id WHERE m.room_id=? ORDER BY m.rowid",
             (room_id,),
         ).fetchall()
@@ -324,6 +539,11 @@ def create_voice_token(room_id: str, device_id: str = Depends(current_device)) -
     return {"server_url": LIVEKIT_PUBLIC_URL, "participant_token": token, "room_name": room_name, "expires_in": 3600}
 
 
+def is_admin(device_id: str) -> bool:
+    with db() as conn:
+        return conn.execute("SELECT 1 FROM admin_devices WHERE device_id=?", (device_id,)).fetchone() is not None
+
+
 @app.websocket("/v1/ws")
 async def websocket_relay(ws: WebSocket) -> None:
     await ws.accept()
@@ -340,9 +560,12 @@ async def websocket_relay(ws: WebSocket) -> None:
             await ws.close(code=4401)
             return
         with db() as conn:
-            exists = conn.execute("SELECT 1 FROM devices WHERE device_id=?", (device_id,)).fetchone()
-        if exists is None:
-            await ws.close(code=4401)
+            user = conn.execute("SELECT display_name, monitoring_consent, banned_at FROM devices WHERE device_id=?", (device_id,)).fetchone()
+        if user is None or user["banned_at"] is not None:
+            await ws.close(code=4403)
+            return
+        if not user["display_name"] or not user["monitoring_consent"]:
+            await ws.close(code=4403, reason="Profile and monitoring notice acceptance required")
             return
         previous = connections.get(device_id)
         if previous is not None:
@@ -351,119 +574,44 @@ async def websocket_relay(ws: WebSocket) -> None:
             except Exception:
                 pass
         connections[device_id] = ws
-        await ws.send_json({"type": "connected", "device_id": device_id})
-
+        await ws.send_json({"type": "connected", "device_id": device_id, "display_name": user["display_name"], "admin": is_admin(device_id)})
         while True:
             packet = await ws.receive_json()
             if not isinstance(packet, dict) or packet.get("type") != "message":
                 await ws.send_json({"type": "error", "detail": "Unsupported packet"})
                 continue
             room_id = packet.get("room_id")
-            if not isinstance(room_id, str):
-                await ws.send_json({"type": "error", "detail": "Malformed room id"})
+            content = packet.get("text")
+            signature = packet.get("signature")
+            if not isinstance(room_id, str) or not isinstance(content, str) or not content.strip() or len(content) > 4000 or not isinstance(signature, str) or not HEX_SIGNATURE.fullmatch(signature):
+                await ws.send_json({"type": "error", "detail": "Malformed message"})
                 continue
             with db() as conn:
-                member = conn.execute(
-                    "SELECT 1 FROM room_members WHERE room_id=? AND device_id=?",
-                    (room_id, device_id),
-                ).fetchone()
+                member = conn.execute("SELECT 1 FROM room_members WHERE room_id=? AND device_id=?", (room_id, device_id)).fetchone()
                 if member is None:
                     await ws.send_json({"type": "error", "detail": "Not a member of this room"})
                     continue
-                peers = conn.execute(
-                    "SELECT d.device_id, d.signing_public_key FROM room_members m "
-                    "JOIN devices d ON d.device_id=m.device_id "
-                    "WHERE m.room_id=? AND m.device_id<>?",
-                    (room_id, device_id),
-                ).fetchall()
                 sender = device_public_keys(conn, device_id)
-
-            # New format: a separate Box ciphertext for each room member.
-            envelopes = packet.get("ciphertexts")
-            if isinstance(envelopes, dict):
-                valid_peer_ids = {row["device_id"] for row in peers}
-                if not envelopes or len(envelopes) > MAX_ROOM_MEMBERS or not set(envelopes).issubset(valid_peer_ids):
-                    await ws.send_json({"type": "error", "detail": "Invalid recipient set"})
+                try:
+                    VerifyKey(bytes.fromhex(sender["signing_public_key"])).verify(f"{room_id}:{content}".encode("utf-8"), bytes.fromhex(signature))
+                except (BadSignatureError, ValueError):
+                    await ws.send_json({"type": "error", "detail": "Signature verification failed"})
                     continue
-                verified = {}
-                invalid = False
-                for peer_id, envelope in envelopes.items():
-                    if not isinstance(envelope, dict):
-                        invalid = True
-                        break
-                    ciphertext = envelope.get("ciphertext")
-                    signature = envelope.get("signature")
-                    if (
-                        not isinstance(ciphertext, str) or len(ciphertext) > 131072
-                        or len(ciphertext) % 2 or not re.fullmatch(r"[0-9a-fA-F]+", ciphertext)
-                        or not isinstance(signature, str) or not HEX_SIGNATURE.fullmatch(signature)
-                    ):
-                        invalid = True
-                        break
-                    try:
-                        VerifyKey(bytes.fromhex(sender["signing_public_key"])).verify(
-                            f"{room_id}:{ciphertext.lower()}".encode("ascii"),
-                            bytes.fromhex(signature),
-                        )
-                    except (BadSignatureError, ValueError):
-                        invalid = True
-                        break
-                    verified[peer_id] = (ciphertext.lower(), signature.lower())
-                if invalid:
-                    await ws.send_json({"type": "error", "detail": "Invalid ciphertext or signature"})
-                    continue
-                delivered = 0
-                for peer_id, (ciphertext, signature) in verified.items():
-                    target = connections.get(peer_id)
-                    if target is not None:
-                        try:
-                            await target.send_json({
-                                "type": "message", "room_id": room_id,
-                                "from_device_id": device_id, "ciphertext": ciphertext,
-                                "signature": signature,
-                                "sender_signing_public_key": sender["signing_public_key"],
-                            })
-                            delivered += 1
-                        except Exception:
-                            connections.pop(peer_id, None)
-                await ws.send_json({"type": "sent", "delivered": delivered})
-                continue
-
-            # Backward-compatible legacy relay packet.
-            ciphertext = packet.get("ciphertext")
-            signature = packet.get("signature")
-            if not all(isinstance(v, str) for v in (ciphertext, signature)):
-                await ws.send_json({"type": "error", "detail": "Malformed packet"})
-                continue
-            if len(ciphertext) > 131072 or not re.fullmatch(r"[0-9a-fA-F]+", ciphertext) or len(ciphertext) % 2:
-                await ws.send_json({"type": "error", "detail": "Invalid ciphertext"})
-                continue
-            if not HEX_SIGNATURE.fullmatch(signature):
-                await ws.send_json({"type": "error", "detail": "Invalid signature"})
-                continue
-            try:
-                VerifyKey(bytes.fromhex(sender["signing_public_key"])).verify(
-                    f"{room_id}:{ciphertext.lower()}".encode("ascii"), bytes.fromhex(signature)
-                )
-            except (BadSignatureError, ValueError):
-                await ws.send_json({"type": "error", "detail": "Signature verification failed"})
-                continue
+                cursor = conn.execute("INSERT INTO messages(room_id, sender_device, content, created_at) VALUES(?,?,?,?)", (room_id, device_id, content, int(time.time())))
+                message_id = cursor.lastrowid
+                sender_name = conn.execute("SELECT display_name FROM devices WHERE device_id=?", (device_id,)).fetchone()[0]
+                peers = conn.execute("SELECT device_id FROM room_members WHERE room_id=? AND device_id<>?", (room_id, device_id)).fetchall()
+            outgoing = {"type": "message", "message_id": message_id, "room_id": room_id, "from_device_id": device_id, "display_name": sender_name, "text": content, "created_at": int(time.time())}
             delivered = 0
-            for peer_row in peers:
-                peer_id = peer_row["device_id"]
-                target = connections.get(peer_id)
+            for peer in peers:
+                target = connections.get(peer["device_id"])
                 if target is not None:
                     try:
-                        await target.send_json({
-                            "type": "message", "room_id": room_id,
-                            "from_device_id": device_id, "ciphertext": ciphertext.lower(),
-                            "signature": signature.lower(),
-                            "sender_signing_public_key": sender["signing_public_key"],
-                        })
+                        await target.send_json(outgoing)
                         delivered += 1
                     except Exception:
-                        connections.pop(peer_id, None)
-            await ws.send_json({"type": "sent", "delivered": delivered})
+                        connections.pop(peer["device_id"], None)
+            await ws.send_json({"type": "sent", "message_id": message_id, "delivered": delivered})
     except WebSocketDisconnect:
         pass
     except Exception:

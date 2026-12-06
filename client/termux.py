@@ -66,6 +66,27 @@ def request_json(client: httpx.Client, method: str, path: str, **kwargs) -> dict
     return response.json() if response.content else {}
 
 
+def collect_profile() -> tuple[str, bool]:
+    print("\nNOTICE: WiNNER TChat administrators can read private and group message contents.")
+    print("Messages are stored on the server for moderation. This mode is NOT end-to-end encrypted.")
+    accepted = input("برای ادامه، متن نظارت را می‌پذیرم را وارد کن: ").strip()
+    if accepted != "نظارت را می‌پذیرم":
+        raise RuntimeError("بدون پذیرش شفافیت نظارت، ساخت حساب ممکن نیست.")
+    name = input("نام نمایشی یکتای شما (۲ تا ۲۴ نویسه): ").strip()
+    if not 2 <= len(name) <= 24:
+        raise RuntimeError("نام نمایشی باید بین ۲ تا ۲۴ نویسه باشد.")
+    return name, True
+
+
+def ensure_profile(session: dict) -> None:
+    with api(session) as client:
+        profile = request_json(client, "GET", "/v1/profile")
+        if profile.get("display_name") and profile.get("monitoring_consent"):
+            return
+        name, consent = collect_profile()
+        request_json(client, "POST", "/v1/profile", json={"display_name": name, "monitoring_consent": consent})
+
+
 def setup() -> dict:
     session = read_session()
     if session:
@@ -85,10 +106,13 @@ def setup() -> dict:
         password = getpass.getpass("عبارت عبور هویت: ")
         box_private, signing_private = load_identity(password)
         box_public, signing_public = public_identity(box_private, signing_private)
+        display_name, consent = collect_profile()
         with httpx.Client(base_url=server, timeout=20.0) as client:
             response = request_json(client, "POST", "/v1/devices", json={
                 "box_public_key": box_public,
                 "signing_public_key": signing_public,
+                "display_name": display_name,
+                "monitoring_consent": consent,
             })
         session = {
             "server": server,
@@ -104,6 +128,7 @@ def setup() -> dict:
     if not session.get("access_token"):
         raise RuntimeError("توکن دستگاه پیدا نشد؛ برای بازیابی باید فرایند ثبت دستگاه دوباره انجام شود.")
     write_session(session)
+    ensure_profile(session)
     return session
 
 
@@ -157,51 +182,42 @@ def show_rooms(session: dict) -> list[dict]:
         print("هنوز اتاقی نداری. اول کد دعوت بساز یا یک کد را قبول کن.")
         return []
     for index, room in enumerate(rooms, 1):
-        print(f"{index}) {room.get('name', 'اتاق')} | {room['room_id'][:10]}")
+        print(f"{index}) {room.get('name', 'اتاق')} | {room.get('peer_display_name') or 'گروه'} | {room['room_id'][:10]}")
     return rooms
 
 
 async def chat_room(session: dict, room_id: str, box_private: PrivateKey, signing_private) -> None:
     with api(session) as client:
         members = request_json(client, "GET", f"/v1/rooms/{room_id}/members")["members"]
+        history = request_json(client, "GET", f"/v1/rooms/{room_id}/messages").get("messages", [])
     own_id = session["device_id"]
     peers = {m["device_id"]: m for m in members if m["device_id"] != own_id}
+    print("\n--- پیام‌های قبلی ---")
+    for item in history:
+        print(f"[{item.get('display_name') or 'کاربر'}] {item['content']}")
     if not peers:
         print("هنوز عضو دیگری در این اتاق نیست.")
         return
     parsed = urlparse(session["server"])
     scheme = "wss" if parsed.scheme == "https" else "ws"
     ws_url = f"{scheme}://{parsed.netloc}/v1/ws"
-    print("اتصال به اتاق برقرار می‌شود. برای خروج /exit را بنویس.")
+    print("اتصال برقرار می‌شود. برای خروج /exit را بنویس.")
     async with websockets.connect(ws_url, ping_interval=20, ping_timeout=20, max_size=200_000) as ws:
         await ws.send(json.dumps({"token": session["access_token"]}))
         first = json.loads(await ws.recv())
         if first.get("type") != "connected":
-            raise RuntimeError("اتصال به رله برقرار نشد")
-        print("متصل شدی؛ پیام‌ها را وارد کن.")
+            raise RuntimeError("اتصال به سرور برقرار نشد")
+        print(f"متصل شدی؛ نام نمایشی: {first.get('display_name', 'کاربر')}")
 
         async def receive_loop():
             async for raw in ws:
                 packet = json.loads(raw)
                 if packet.get("type") == "message" and packet.get("room_id") == room_id:
-                    sender = packet.get("from_device_id")
-                    member = peers.get(sender)
-                    if not member:
-                        print("\n[پیام از دستگاه ناشناخته]")
-                        continue
-                    try:
-                        cipher_hex = packet["ciphertext"]
-                        signature = bytes.fromhex(packet["signature"])
-                        signed_data = f"{room_id}:{cipher_hex}".encode("ascii")
-                        VerifyKey(bytes.fromhex(member["signing_public_key"])).verify(signed_data, signature)
-                        plaintext = Box(
-                            box_private, PublicKey(bytes.fromhex(member["box_public_key"]))
-                        ).decrypt(bytes.fromhex(cipher_hex)).decode("utf-8")
-                        print(f"\n[{sender[:8]}] {plaintext}")
-                    except Exception:
-                        print("\n[پیام دریافت شد اما اعتبارسنجی/رمزگشایی آن ناموفق بود]")
+                    print(f"\n[{packet.get('display_name', 'کاربر')}] {packet.get('text', '')}")
                 elif packet.get("type") == "error":
                     print("\nخطای سرور:", packet.get("detail", "unknown"))
+                elif packet.get("type") == "sent":
+                    continue
 
         receiver = asyncio.create_task(receive_loop())
         try:
@@ -211,20 +227,8 @@ async def chat_room(session: dict, room_id: str, box_private: PrivateKey, signin
                     break
                 if not message.strip():
                     continue
-                ciphertexts = {}
-                for peer_id, member in peers.items():
-                    encrypted = bytes(Box(
-                        box_private, PublicKey(bytes.fromhex(member["box_public_key"]))
-                    ).encrypt(message.encode("utf-8"))).hex()
-                    signature = signing_private.sign(
-                        f"{room_id}:{encrypted}".encode("ascii")
-                    ).signature.hex()
-                    ciphertexts[peer_id] = {"ciphertext": encrypted, "signature": signature}
-                await ws.send(json.dumps({
-                    "type": "message",
-                    "room_id": room_id,
-                    "ciphertexts": ciphertexts,
-                }))
+                signature = signing_private.sign(f"{room_id}:{message}".encode("utf-8")).signature.hex()
+                await ws.send(json.dumps({"type": "message", "room_id": room_id, "text": message, "signature": signature}))
         finally:
             receiver.cancel()
             await asyncio.gather(receiver, return_exceptions=True)
@@ -241,6 +245,70 @@ def choose_chat(session: dict, box_private: PrivateKey, signing_private) -> None
     asyncio.run(chat_room(session, rooms[int(value) - 1]["room_id"], box_private, signing_private))
 
 
+def admin_panel(session: dict) -> None:
+    while True:
+        print("\n=== WiNNER TChat | ADMIN ===")
+        print("1) دریافت دسترسی مدیر (فقط راه‌اندازی اولیه)")
+        print("2) فهرست کاربران و وضعیت اتصال")
+        print("3) فهرست گفتگوها")
+        print("4) مشاهده پیام‌های یک گفتگو")
+        print("5) اخراج موقت کاربر")
+        print("6) مسدودسازی کاربر")
+        print("7) رفع مسدودیت")
+        print("8) حذف پیام از تاریخچه")
+        print("9) گزارش اقدامات مدیر")
+        print("0) بازگشت")
+        choice = input("admin> ").strip()
+        try:
+            if choice == "0":
+                return
+            if choice == "1":
+                token = getpass.getpass("کلید یک‌بارمصرف راه‌اندازی مدیر: ")
+                with api(session) as client:
+                    data = request_json(client, "POST", "/v1/admin/claim", json={"bootstrap_token": token})
+                print(data.get("message", "دسترسی مدیر فعال شد"))
+            elif choice == "2":
+                with api(session) as client:
+                    users = request_json(client, "GET", "/v1/admin/users").get("users", [])
+                for u in users:
+                    state = "ONLINE" if u["online"] else "offline"
+                    banned = " | SUSPENDED" if u["banned_at"] else ""
+                    print(f"{u['display_name'] or 'بدون نام'} | {u['device_id']} | {state}{banned}")
+            elif choice == "3":
+                with api(session) as client:
+                    rooms = request_json(client, "GET", "/v1/admin/rooms").get("rooms", [])
+                for r in rooms:
+                    print(f"{r['name']} | {r['room_id']} | اعضا: {r['member_count']}")
+            elif choice == "4":
+                room_id = input("شناسه گفتگو: ").strip()
+                with api(session) as client:
+                    messages = request_json(client, "GET", f"/v1/admin/rooms/{room_id}/messages").get("messages", [])
+                for m in messages:
+                    deleted = " [DELETED]" if m["deleted_at"] else ""
+                    print(f"#{m['message_id']} [{m['display_name']}] {m['content']}{deleted}")
+            elif choice in ("5", "6", "7"):
+                target = input("شناسه دستگاه کاربر: ").strip()
+                reason = input("دلیل (اختیاری): ").strip()
+                action = {"5": "kick", "6": "ban", "7": "unban"}[choice]
+                with api(session) as client:
+                    data = request_json(client, "POST", f"/v1/admin/users/{target}/{action}", json={"reason": reason})
+                print(data)
+            elif choice == "8":
+                message_id = input("شناسه پیام: ").strip()
+                with api(session) as client:
+                    data = request_json(client, "DELETE", f"/v1/admin/messages/{message_id}")
+                print(data)
+            elif choice == "9":
+                with api(session) as client:
+                    events = request_json(client, "GET", "/v1/admin/audit").get("events", [])
+                for event in events:
+                    print(f"{event['created_at']} | {event['action']} | target={event['target']} | {event['details']}")
+            else:
+                print("گزینه نامعتبر است.")
+        except (RuntimeError, httpx.HTTPError, ValueError) as exc:
+            print("خطا:", exc)
+
+
 def main() -> None:
     print("WiNNER TChat — کلاینت آزمایشی Termux")
     session = setup()
@@ -253,6 +321,7 @@ def main() -> None:
         print("4) ساخت کد دعوت بیشتر برای گروه")
         print("5) نمایش اتاق‌ها")
         print("6) ورود به چت")
+        print("7) پنل مدیریت")
         print("0) خروج")
         choice = input("انتخاب: ").strip()
         try:
@@ -268,6 +337,8 @@ def main() -> None:
                 show_rooms(session)
             elif choice == "6":
                 choose_chat(session, box_private, signing_private)
+            elif choice == "7":
+                admin_panel(session)
             elif choice == "0":
                 break
             else:
