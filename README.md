@@ -63,3 +63,26 @@ python -m client.termux
 - محدودیت پیش‌فرض هر حساب: ۱۰ درخواست در دقیقه و ۸۰ درخواست در روز. برای کنترل هزینه، روی کلید OpenRouter سقف مصرف تنظیم کنید.
 - پیام‌های AI برای تولید پاسخ به OpenRouter فرستاده می‌شوند؛ WiNNER TChat تاریخچهٔ AI را در پایگاه دادهٔ خود ذخیره نمی‌کند و تاریخچهٔ نشست فقط در حافظهٔ کلاینت است.
 - کاربران نباید اطلاعات حساس را در گفتگو با AI وارد کنند.
+
+### تنظیم کلید در میزبان Termux
+
+پس از ساخت یک کلید تازه در OpenRouter، در Termux این کد را اجرا کنید. کلید هنگام ورود نمایش داده نمی‌شود و در تاریخچهٔ دستورات قرار نمی‌گیرد:
+
+~~~bash
+python - <<'PY'
+from pathlib import Path
+import getpass, os
+p = Path.home() / ".config/winner-tchat/server.env"
+p.parent.mkdir(parents=True, exist_ok=True)
+key = getpass.getpass("OpenRouter API key: ").strip()
+if not key:
+    raise SystemExit("No key entered")
+lines = p.read_text().splitlines() if p.exists() else []
+lines = [line for line in lines if not line.startswith("OPENROUTER_API_KEY=")]
+lines.append("OPENROUTER_API_KEY=" + key)
+p.write_text("\n".join(lines) + "\n")
+os.chmod(p, 0o600)
+print("OpenRouter key saved privately.")
+PY
+tchat-host restart
+~~~

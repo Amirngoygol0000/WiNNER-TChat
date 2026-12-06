@@ -12,9 +12,13 @@ PYTHON="$(command -v python)"
 mkdir -p "$DATA_DIR" "$RUN_DIR" "$(dirname "$ENV_FILE")"
 if [ ! -f "$ENV_FILE" ]; then
   umask 077
-  printf 'JWT_SECRET=%s\nDATABASE_PATH=%s\nJWT_TTL_HOURS=720\nMAX_ROOM_MEMBERS=16\nLIVEKIT_API_KEY=\nLIVEKIT_API_SECRET=\nLIVEKIT_PUBLIC_URL=\n' "$(python -c 'import secrets; print(secrets.token_hex(48))')" "$DATA_DIR/devices.db" > "$ENV_FILE"
+  printf 'JWT_SECRET=%s\nDATABASE_PATH=%s\nJWT_TTL_HOURS=720\nMAX_ROOM_MEMBERS=16\nLIVEKIT_API_KEY=\nLIVEKIT_API_SECRET=\nLIVEKIT_PUBLIC_URL=\nOPENROUTER_API_KEY=\nOPENROUTER_MODEL=openrouter/free\n' "$(python -c 'import secrets; print(secrets.token_hex(48))')" "$DATA_DIR/devices.db" > "$ENV_FILE"
   chmod 600 "$ENV_FILE"
 fi
+# Add new settings to existing installations without overwriting user configuration.
+grep -q '^OPENROUTER_API_KEY=' "$ENV_FILE" || printf '\nOPENROUTER_API_KEY=\n' >> "$ENV_FILE"
+grep -q '^OPENROUTER_MODEL=' "$ENV_FILE" || printf 'OPENROUTER_MODEL=openrouter/free\n' >> "$ENV_FILE"
+chmod 600 "$ENV_FILE"
 set -a
 # shellcheck disable=SC1090
 . "$ENV_FILE"
