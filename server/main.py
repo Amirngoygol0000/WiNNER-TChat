@@ -324,14 +324,19 @@ async def ai_chat(body: AIChatRequest, device_id: str = Depends(current_device))
     except httpx.HTTPError:
         raise HTTPException(status_code=502, detail="Could not reach AI provider")
 
+    if response.status_code >= 400:
+        raw = response.text[:1600]
+        if api_key:
+            raw = raw.replace(api_key, "[REDACTED]")
+        raw = re.sub(r"(?i)(bearer\s+)[^\s\"'<>]+", r"\1[REDACTED]", raw)
+        raw = re.sub(r"(?i)(sk-[a-z0-9_-]{8,})", "[REDACTED]", raw)
+        request_id = next((response.headers.get(name) for name in ("x-request-id", "request-id", "x-oneapi-request-id", "cf-ray") if response.headers.get(name)), "unavailable")
+        reason = "AI provider authentication failed" if response.status_code == 401 else "AI provider rejected the chat request"
+        raise HTTPException(status_code=502, detail=f"{reason} (HTTP {response.status_code}); provider={provider_id}; model={model}; request-id={request_id}; response={raw or '[empty response body]'}")
     try:
         data = response.json()
     except ValueError:
         raise HTTPException(status_code=502, detail="AI provider returned an invalid response")
-    if response.status_code >= 400:
-        error = data.get("error", {}) if isinstance(data, dict) else {}
-        message = error.get("message", "AI provider rejected the request") if isinstance(error, dict) else "AI provider rejected the request"
-        raise HTTPException(status_code=502, detail=str(message)[:240])
     if protocol == "anthropic":
         blocks = data.get("content", []) if isinstance(data, dict) else []
         answer = "\\n".join(block.get("text", "") for block in blocks if isinstance(block, dict) and block.get("type") == "text")

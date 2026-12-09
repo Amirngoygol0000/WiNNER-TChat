@@ -317,7 +317,15 @@ async def provider_models(provider_id: str, request: Request, admin: str = Depen
     except httpx.HTTPError:
         raise HTTPException(status_code=502, detail="Could not reach provider")
     if result.status_code >= 400:
-        raise HTTPException(status_code=502, detail=f"Provider /models returned HTTP {result.status_code}")
+        raw = result.text[:1600]
+        if key:
+            raw = raw.replace(key, "[REDACTED]")
+        raw = re.sub(r"(?i)(bearer\s+)[^\s\"'<>]+", r"\1[REDACTED]", raw)
+        raw = re.sub(r"(?i)(sk-[a-z0-9_-]{8,})", "[REDACTED]", raw)
+        request_id = next((result.headers.get(name) for name in ("x-request-id", "request-id", "x-oneapi-request-id", "cf-ray") if result.headers.get(name)), "unavailable")
+        reason = "Provider authentication failed" if result.status_code == 401 else "Provider rejected the /models request"
+        detail = f"{reason} (HTTP {result.status_code}); request-id={request_id}; response={raw or '[empty response body]'}"
+        raise HTTPException(status_code=502, detail=detail)
     try:
         payload = result.json()
         models = sorted({str(item["id"]) for item in payload.get("data", []) if isinstance(item, dict) and item.get("id")})
