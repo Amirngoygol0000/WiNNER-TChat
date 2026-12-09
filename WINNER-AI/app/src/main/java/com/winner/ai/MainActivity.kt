@@ -175,7 +175,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         if (busy) return
         val prompt = messageInput.text.toString().trim()
         if (prompt.isBlank()) return
-        val key = SecureStore.loadApiKey(this, activeProvider)
+        val key = SecureStore.loadApiKey(this, activeProvider).orEmpty()
         if (key.isNullOrBlank() && activeProvider != "custom") {
             status.text = "ابتدا کلید API سرویس انتخاب‌شده را از تنظیمات ذخیره کن."
             showSettings()
