@@ -21,23 +21,68 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
       - name: Install build dependencies
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt pyinstaller
+
       - name: Run backend tests
         env:
           JWT_SECRET: ci-only-secret-not-for-production-0123456789abcdef
         run: python -m pytest -q
+
+      - name: Verify backend package before freezing
+        run: |
+          python -c "import server.main; print('server.main import OK')"
+
       - name: Build standalone executable
         shell: pwsh
-        run: pyinstaller --noconfirm --clean --onefile --console --name WINNER-AI-SERVER --add-data "server/static/admin;server/static/admin" --collect-all uvicorn --collect-all livekit --collect-all nacl --collect-all argon2 --collect-all pydantic --hidden-import server.main --hidden-import server.admin_panel --hidden-import uvicorn.logging --hidden-import uvicorn.loops.auto --hidden-import uvicorn.protocols.http.auto --hidden-import uvicorn.protocols.websockets.auto --hidden-import uvicorn.lifespan.on packaging/windows_entry.py
-      - name: Verify executable
+        run: |
+          pyinstaller --noconfirm --clean --onefile --console --name WINNER-AI-SERVER --paths . --add-data "server/static/admin;server/static/admin" --collect-submodules server --hidden-import=server --hidden-import=server.main --collect-all uvicorn --collect-all livekit --collect-all nacl --collect-all argon2 --collect-all pydantic packaging/windows_entry.py
+
+      - name: Verify bundled backend module
         shell: pwsh
-        run: if (!(Test-Path "dist/WINNER-AI-SERVER.exe")) { throw "Executable was not produced" }
+        run: |
+          $archive = pyi-archive_viewer -l dist/WINNER-AI-SERVER.exe | Out-String
+          if ($archive -notmatch "server\.main") {
+            Write-Host $archive
+            throw "server.main was not bundled into the executable"
+          }
+
+      - name: Smoke test executable startup and health endpoint
+        shell: pwsh
+        run: |
+          $env:JWT_SECRET = "ci-smoke-test-secret-not-for-production-0123456789abcdef"
+          $hash = python -c "from argon2 import PasswordHasher; print(PasswordHasher().hash('CI-only-password-12345'))"
+          @"
+          JWT_SECRET=$env:JWT_SECRET
+          AI_CONFIG_ENCRYPTION_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+          ADMIN_PANEL_USERNAME=ci-admin
+          ADMIN_PANEL_PASSWORD_HASH=$hash
+          ADMIN_PANEL_COOKIE_SECURE=false
+          DATABASE_PATH=data/winner.db
+          "@ | Set-Content -Encoding utf8 dist/winner.env
+          $process = Start-Process -FilePath (Resolve-Path "dist/WINNER-AI-SERVER.exe") -WorkingDirectory (Resolve-Path "dist") -PassThru -WindowStyle Hidden
+          try {
+            $healthy = $false
+            for ($i = 0; $i -lt 30; $i++) {
+              Start-Sleep -Seconds 1
+              try {
+                $response = Invoke-RestMethod -Uri "http://127.0.0.1:8000/health" -TimeoutSec 2
+                if ($response.status -eq "ok") { $healthy = $true; break }
+              } catch {}
+              if ($process.HasExited) { throw "Executable exited with code $($process.ExitCode)" }
+            }
+            if (-not $healthy) { throw "Executable did not pass the health check within 30 seconds" }
+          } finally {
+            if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
+          }
+
       - name: Add setup guide
         shell: pwsh
         run: Copy-Item packaging/WINDOWS-README.txt dist/README-FIRST.txt
+
       - uses: actions/upload-artifact@v4
         with:
           name: WINNER-AI-WINDOWS-STANDALONE
