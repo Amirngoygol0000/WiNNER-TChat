@@ -435,7 +435,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         runCatching {
             val intent = Intent(this, WakeWordService::class.java)
             if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
-            status.text = "شنوندهٔ «سلام وینر» در پس‌زمینه فعال شد؛ اعلان دائمی روشن است. برای بازشدن دستیار، اعلان بیدارباش را لمس کن."; voicePanel?.setStatus("بیدارباش فعال است؛ عبارت «سلام وینر» را بگو.")
+            status.text = "شنوندهٔ «سلام وینر» در پس‌زمینه فعال شد؛ اعلان دائمی روشن است. برای بازشدن دستیار، اعلان بیدارباش را لمس کن."; voicePanel?.setStatus("بیدارباش فعال است؛ عبارت «سلام وینر» را بگو. این حالت می‌تواند باتری مصرف کند و بسته به موتور گفتار از اینترنت استفاده کند.")
         }.onFailure { status.text = "شروع فعال‌سازی صوتی ممکن نشد: ${it.message}" }
     }
 
@@ -520,6 +520,13 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 voicePanel?.setStatus("میکروفون مکالمه متوقف شد.")
             }
             override fun onSend(text:String) { messageInput.setText(text); sendMessage() }
+            override fun onSpeakText(text:String) {
+                if (!ttsReady) { voicePanel?.setStatus("موتور گفتار آماده نیست؛ از تنظیمات موتور و صدا استفاده کن."); return }
+                voiceSessionActive=false
+                tts?.stop()
+                voicePanel?.setStatus("در حال خواندن متن واردشده…")
+                speak(text)
+            }
             override fun onSpeakLast() { speakLastAnswer() }
             override fun onStartWakeWord() { startWakeWord() }
             override fun onStopWakeWord() { stopWakeWord() }

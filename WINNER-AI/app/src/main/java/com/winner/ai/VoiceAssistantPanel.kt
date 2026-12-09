@@ -19,6 +19,7 @@ class VoiceAssistantPanel(private val activity: AppCompatActivity, private val l
         fun onListen()
         fun onStop()
         fun onSend(text: String)
+        fun onSpeakText(text: String)
         fun onSpeakLast()
         fun onStartWakeWord()
         fun onStopWakeWord()
@@ -89,7 +90,12 @@ class VoiceAssistantPanel(private val activity: AppCompatActivity, private val l
             val text=inputView?.text?.toString()?.trim().orEmpty()
             if(text.isNotBlank()) listener.onSend(text)
         },LinearLayout.LayoutParams(dp(88),dp(46)).apply { marginStart=dp(6) })
-        composer.addView(inputRow); root.addView(composer)
+        composer.addView(inputRow)
+        composer.addView(btn("🔊 خواندن همین متن با صدای انتخاب‌شده",Color.rgb(43,54,69)){
+            val text=inputView?.text?.toString()?.trim().orEmpty()
+            if(text.isNotBlank()) listener.onSpeakText(text)
+        },LinearLayout.LayoutParams(-1,dp(42)).apply { topMargin=dp(7) })
+        root.addView(composer)
 
         dialog=Dialog(activity)
         dialog?.setContentView(scroll)

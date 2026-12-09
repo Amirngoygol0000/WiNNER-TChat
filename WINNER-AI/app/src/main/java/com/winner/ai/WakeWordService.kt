@@ -83,7 +83,7 @@ class WakeWordService : Service() {
         android.os.Handler(mainLooper).postDelayed({ if (!stopped) startListening() }, 900)
     }
 
-    private fun notification(message: String = "شنوندهٔ «سلام وینر» فعال است؛ تشخیص روی دستگاه در صورت پشتیبانی ترجیح داده می‌شود.", content: PendingIntent? = null): Notification {
+    private fun notification(message: String = "شنوندهٔ «سلام وینر» فعال است؛ تشخیص آفلاین در صورت پشتیبانی ترجیح داده می‌شود، اما موتور گفتار سیستم ممکن است از اینترنت استفاده کند.", content: PendingIntent? = null): Notification {
         val open = content ?: PendingIntent.getActivity(this, 11, Intent(this, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 13, Intent(this, WakeWordService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         return if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, channelId)
