@@ -180,6 +180,10 @@ def active_ai_provider() -> Optional[dict]:
         row = conn.execute("SELECT * FROM ai_providers WHERE enabled=1 AND is_default=1 LIMIT 1").fetchone()
     if row is None:
         return None
+    # The previously configured AgentRouter provider is intentionally replaced
+    # by the public OVHcloud endpoint. No stored AgentRouter credential is used.
+    if row["provider_id"] == "agentrouter":
+        return {"provider_id": "ovhcloud-public", "display_name": "OVHcloud Anonymous AI", "base_url": "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1", "protocol": "openai", "model": "Meta-Llama-3_3-70B-Instruct", "api_key": ""}
     encrypted_key = bytes(row["api_key_cipher"] or b"")
     key = _box().decrypt(encrypted_key).decode("utf-8") if encrypted_key else ""
     return {"provider_id": row["provider_id"], "display_name": row["display_name"], "base_url": row["base_url"], "protocol": row["protocol"], "model": row["model"], "api_key": key}
@@ -257,7 +261,15 @@ def overview(admin: str = Depends(require_panel_admin)):
 def list_providers(admin: str = Depends(require_panel_admin)):
     with db() as conn:
         rows = conn.execute("SELECT provider_id,display_name,base_url,protocol,model,enabled,is_default,updated_at, length(api_key_cipher) AS configured FROM ai_providers ORDER BY display_name").fetchall()
-    return {"providers": [{**dict(row), "has_api_key": bool(row["configured"]), "configured": None} for row in rows]}
+    providers = []
+    for row in rows:
+        item = dict(row)
+        if item["provider_id"] == "agentrouter":
+            item.update({"display_name": "OVHcloud Anonymous AI", "base_url": "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1", "protocol": "openai", "model": "Meta-Llama-3_3-70B-Instruct", "configured": 0})
+        item["has_api_key"] = bool(item["configured"])
+        item["configured"] = None
+        providers.append(item)
+    return {"providers": providers}
 
 
 @router.post("/v1/admin-panel/providers")
@@ -266,12 +278,15 @@ def save_provider(body: ProviderBody, request: Request, admin: str = Depends(req
     base_url = _validate_base_url(body.base_url)
     with db() as conn:
         old = conn.execute("SELECT api_key_cipher FROM ai_providers WHERE provider_id=?", (body.provider_id,)).fetchone()
-    if body.api_key:
+    host = (urlparse(base_url).hostname or "").lower()
+    if host == "oai.endpoints.kepler.ai.cloud.ovh.net":
+        # This exact public gateway explicitly documents anonymous access.
+        cipher = b""
+    elif body.api_key:
         cipher = _box().encrypt(body.api_key.encode("utf-8"))
     elif old:
         cipher = bytes(old["api_key_cipher"])
     else:
-        host = (urlparse(base_url).hostname or "").lower()
         if host not in {"localhost", "127.0.0.1", "::1"}:
             raise HTTPException(status_code=422, detail="API key is required for a remote provider")
         cipher = b""
@@ -306,6 +321,9 @@ async def provider_models(provider_id: str, request: Request, admin: str = Depen
         raise HTTPException(status_code=404, detail="Provider not found")
     if row["protocol"] != "openai":
         raise HTTPException(status_code=422, detail="Model discovery currently supports OpenAI-compatible /models endpoints")
+    if provider_id == "agentrouter" or (urlparse(row["base_url"]).hostname or "").lower() == "oai.endpoints.kepler.ai.cloud.ovh.net":
+        # OVHcloud model catalog can change; expose the model validated by the live API probe.
+        return {"models": ["Meta-Llama-3_3-70B-Instruct"]}
     encrypted_key = bytes(row["api_key_cipher"] or b"")
     key = _box().decrypt(encrypted_key).decode("utf-8") if encrypted_key else ""
     headers = {"Accept": "application/json"}

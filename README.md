@@ -58,35 +58,12 @@ python -m client.termux
 ## دستیار هوش مصنوعی (/ai)
 
 - از منوی اصلی گزینهٔ `8` یا دستور `/ai` را انتخاب کنید.
-- سرور از OpenRouter Chat Completions استفاده می‌کند؛ مدل پیش‌فرض `openrouter/free` است و با `OPENROUTER_MODEL` قابل تغییر است.
-- کلید مشترک فقط در متغیر محیطی سرور با نام `OPENROUTER_API_KEY` قرار می‌گیرد؛ هرگز آن را در کلاینت، ترمینال عمومی یا GitHub قرار ندهید.
-- محدودیت پیش‌فرض هر حساب: ۱۰ درخواست در دقیقه و ۸۰ درخواست در روز. برای کنترل هزینه، روی کلید OpenRouter سقف مصرف تنظیم کنید.
-- پیام‌های AI برای تولید پاسخ به OpenRouter فرستاده می‌شوند؛ WiNNER TChat تاریخچهٔ AI را در پایگاه دادهٔ خود ذخیره نمی‌کند و تاریخچهٔ نشست فقط در حافظهٔ کلاینت است.
-- کاربران نباید اطلاعات حساس را در گفتگو با AI وارد کنند.
-
-### تنظیم کلید در میزبان Termux
-
-پس از ساخت یک کلید تازه در OpenRouter، در Termux این کد را اجرا کنید. کلید هنگام ورود نمایش داده نمی‌شود و در تاریخچهٔ دستورات قرار نمی‌گیرد:
-
-~~~bash
-python - <<'PY'
-from pathlib import Path
-import getpass, os
-p = Path.home() / ".config/winner-tchat/server.env"
-p.parent.mkdir(parents=True, exist_ok=True)
-key = getpass.getpass("OpenRouter API key: ").strip()
-if not key:
-    raise SystemExit("No key entered")
-lines = p.read_text().splitlines() if p.exists() else []
-lines = [line for line in lines if not line.startswith("OPENROUTER_API_KEY=")]
-lines.append("OPENROUTER_API_KEY=" + key)
-p.write_text("\n".join(lines) + "\n")
-os.chmod(p, 0o600)
-print("OpenRouter key saved privately.")
-PY
-tchat-host restart
-~~~
-
+- اگر ارائه‌دهندهٔ اختصاصی تنظیم نشده باشد، سرور به‌طور پیش‌فرض از API عمومی ناشناس **OVHcloud AI Endpoints** استفاده می‌کند: `https://oai.endpoints.kepler.ai.cloud.ovh.net/v1` با مدل `Meta-Llama-3_3-70B-Instruct`.
+- برای این مسیر کلید API خصوصی لازم نیست؛ درخواست‌ها بدون هدر Authorization ارسال می‌شوند.
+- سقف دسترسی ناشناس طبق مستندات OVHcloud برابر ۲ درخواست در دقیقه برای هر IP و هر مدل است؛ در صورت عبور از سقف، پاسخ 429 دریافت می‌شود.
+- OVHcloud اعلام می‌کند زیرساخت AI Endpoints در اروپا میزبانی می‌شود و داده‌های درخواست را ذخیره یا به اشتراک نمی‌گذارد.
+- پیکربندی قدیمی با شناسهٔ `agentrouter` دیگر برای درخواست‌های AI استفاده نمی‌شود و به OVHcloud هدایت می‌شود.
+- مدیر می‌تواند در پنل `/admin` ارائه‌دهندهٔ دیگری را به‌صورت مستقل تنظیم کند.
 
 ## WINNER AI — private admin dashboard
 

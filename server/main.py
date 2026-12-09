@@ -240,13 +240,15 @@ def app_config() -> dict:
         provider = active_ai_provider()
     except Exception:
         provider = None
+    env_key = os.getenv("OPENROUTER_API_KEY", "").strip()
+    use_public_gateway = not provider and not env_key
     return {
         "announcement": rows.get("announcement", ""),
         "maintenance_mode": rows.get("maintenance_mode", "false") == "true",
         "registration_open": rows.get("public_registration", "true") == "true",
-        "ai_enabled": bool(provider) or bool(os.getenv("OPENROUTER_API_KEY", "").strip()),
-        "provider": provider.get("display_name", "") if provider else ("OpenRouter" if os.getenv("OPENROUTER_API_KEY", "").strip() else ""),
-        "model": provider.get("model", "") if provider else os.getenv("OPENROUTER_MODEL", "openrouter/free"),
+        "ai_enabled": bool(provider) or bool(env_key) or use_public_gateway,
+        "provider": provider.get("display_name", "") if provider else ("OpenRouter" if env_key else "OVHcloud Anonymous AI"),
+        "model": provider.get("model", "") if provider else (os.getenv("OPENROUTER_MODEL", "openrouter/free") if env_key else "Meta-Llama-3_3-70B-Instruct"),
     }
 
 
@@ -295,12 +297,21 @@ async def ai_chat(body: AIChatRequest, device_id: str = Depends(current_device))
         api_key = configured["api_key"]
     else:
         api_key = os.getenv("OPENROUTER_API_KEY", "").strip()
-        model = os.getenv("OPENROUTER_MODEL", "openrouter/free").strip() or "openrouter/free"
-        base_url = "https://openrouter.ai/api/v1"
+        if api_key:
+            model = os.getenv("OPENROUTER_MODEL", "openrouter/free").strip() or "openrouter/free"
+            base_url = "https://openrouter.ai/api/v1"
+            provider_id = "openrouter-env"
+        else:
+            # Public anonymous gateway: no personal account or private API key required.
+            model = "Meta-Llama-3_3-70B-Instruct"
+            base_url = "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1"
+            api_key = ""  # OVHcloud documents anonymous chat access; no Authorization header is sent.
+            provider_id = "ovhcloud-public"
         protocol = "openai"
-        provider_id = "openrouter-env"
-    local_host = (urlparse(base_url).hostname or "").lower() in {"localhost", "127.0.0.1", "::1"}
-    if not api_key and not local_host:
+    provider_host = (urlparse(base_url).hostname or "").lower()
+    local_host = provider_host in {"localhost", "127.0.0.1", "::1"}
+    anonymous_public_host = provider_host == "oai.endpoints.kepler.ai.cloud.ovh.net"
+    if not api_key and not local_host and not anonymous_public_host:
         raise HTTPException(status_code=503, detail="AI service is not configured")
 
     try:
