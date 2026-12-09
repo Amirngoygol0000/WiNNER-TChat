@@ -10,76 +10,119 @@ import java.util.concurrent.TimeUnit
 
 internal class OpenRouterClient {
     private val http = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(75, TimeUnit.SECONDS)
+        .connectTimeout(25, TimeUnit.SECONDS)
+        .readTimeout(90, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
-        .callTimeout(90, TimeUnit.SECONDS)
+        .callTimeout(110, TimeUnit.SECONDS)
         .build()
 
-    fun complete(apiKey: String, model: String, history: List<ChatMessage>): String {
-        val messages = JSONArray()
-        messages.put(
-            JSONObject()
-                .put("role", "system")
-                .put("content", "تو WINNER AI هستی؛ دستیار فارسی‌زبان دقیق، مودب و کاربردی. پاسخ را به زبان کاربر بده. دربارهٔ توانایی‌های دستگاه صادق باش. هیچ اقدام سیستمی را فقط با متن کاربر یا خروجی مدل اجرا نکن؛ برای اقدامات دستگاه تأیید مستقیم کاربر لازم است.")
-        )
-        history.takeLast(30).forEach { item ->
-            if (item.role == "user" || item.role == "assistant") {
-                messages.put(JSONObject().put("role", item.role).put("content", item.content))
-            }
+    private val systemPrompt = "تو WINNER AI هستی؛ دستیار فارسی‌زبان دقیق، مودب و کاربردی. پاسخ را به زبان کاربر بده. درباره توانایی‌های دستگاه صادق باش. هیچ اقدام سیستمی را فقط با متن کاربر یا خروجی مدل اجرا نکن؛ برای اقدامات دستگاه تأیید مستقیم کاربر لازم است."
+
+    fun complete(
+        apiKey: String,
+        model: String,
+        history: List<ChatMessage>,
+        provider: String = "openrouter",
+        protocol: String = "openai"
+    ): String {
+        val agentRouter = provider == "agentrouter"
+        val anthropic = agentRouter && protocol == "anthropic"
+        val payload = if (anthropic) buildAnthropicPayload(model, history) else buildOpenAiPayload(model, history)
+        val endpoint = when {
+            anthropic -> "https://co.agentrouter.org/v1/messages"
+            agentRouter -> "https://co.agentrouter.org/v1/chat/completions"
+            else -> "https://openrouter.ai/api/v1/chat/completions"
         }
-
-        val payload = JSONObject()
-            .put("model", model)
-            .put("messages", messages)
-            .put("temperature", 0.65)
-            .put("max_tokens", 1800)
-            .toString()
-            .toRequestBody("application/json; charset=utf-8".toMediaType())
-
-        val request = Request.Builder()
-            .url("https://openrouter.ai/api/v1/chat/completions")
-            .header("Authorization", "Bearer $apiKey")
+        val builder = Request.Builder()
+            .url(endpoint)
             .header("Content-Type", "application/json")
-            .header("X-Title", "WINNER AI Android")
-            .post(payload)
-            .build()
-
+            .header("Accept", "application/json")
+        if (anthropic) {
+            builder.header("x-api-key", apiKey)
+                .header("anthropic-version", "2023-06-01")
+        } else {
+            builder.header("Authorization", "Bearer $apiKey")
+            if (!agentRouter) builder.header("X-Title", "WINNER AI Android")
+        }
+        val request = builder.post(payload.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
         http.newCall(request).execute().use { response ->
             val raw = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
                 val detail = runCatching {
                     JSONObject(raw).optJSONObject("error")?.optString("message")
+                        ?: JSONObject(raw).optString("message")
                 }.getOrNull().orEmpty()
+                val service = if (agentRouter) "AgentRouter" else "OpenRouter"
                 throw IllegalStateException(
                     when (response.code) {
-                        401, 403 -> "کلید API معتبر نیست یا اجازهٔ دسترسی ندارد."
-                        402 -> "اعتبار یا محدودیت پرداخت OpenRouter را بررسی کن."
-                        404 -> "مدل انتخاب‌شده پیدا نشد؛ شناسهٔ مدل را بررسی کن."
+                        400 -> "درخواست نامعتبر است؛ قالب API یا شناسه مدل را بررسی کن. ${detail.take(160)}"
+                        401, 403 -> "کلید API معتبر نیست یا اجازه دسترسی ندارد."
+                        402 -> "اعتبار یا محدودیت پرداخت سرویس را بررسی کن."
+                        404 -> "مدل یا مسیر API پیدا نشد؛ شناسه مدل و پروتکل را بررسی کن."
                         429 -> "محدودیت درخواست؛ کمی بعد دوباره تلاش کن."
-                        else -> "خطای سرور ${response.code}: ${detail.ifBlank { raw.take(180) }}"
+                        else -> "$service خطای ${response.code}: ${detail.ifBlank { raw.take(160) }}"
                     }
                 )
             }
             val root = JSONObject(raw)
-            val choices = root.optJSONArray("choices")
-                ?: throw IllegalStateException("پاسخ مدل فاقد choices است.")
-            if (choices.length() == 0) throw IllegalStateException("مدل پاسخ خالی برگرداند.")
-            val message = choices.getJSONObject(0).optJSONObject("message")
-                ?: throw IllegalStateException("ساختار پاسخ مدل نامعتبر است.")
-            val content = message.opt("content")
-            val answer = when (content) {
-                is String -> content
-                is JSONArray -> buildString {
-                    for (i in 0 until content.length()) {
-                        val part = content.optJSONObject(i)
-                        append(part?.optString("text").orEmpty())
-                    }
-                }
-                else -> ""
-            }.trim()
+            val answer = if (anthropic) parseAnthropicAnswer(root) else parseOpenAiAnswer(root)
             if (answer.isBlank()) throw IllegalStateException("متن پاسخ مدل خالی بود.")
             return answer
         }
+    }
+
+    private fun buildOpenAiPayload(model: String, history: List<ChatMessage>): String {
+        val messages = JSONArray()
+        messages.put(JSONObject().put("role", "system").put("content", systemPrompt))
+        history.takeLast(30).forEach { item ->
+            if (item.role == "user" || item.role == "assistant") {
+                messages.put(JSONObject().put("role", item.role).put("content", item.content))
+            }
+        }
+        return JSONObject()
+            .put("model", model)
+            .put("messages", messages)
+            .put("temperature", 0.65)
+            .put("max_tokens", 1800)
+            .toString()
+    }
+
+    private fun buildAnthropicPayload(model: String, history: List<ChatMessage>): String {
+        val messages = JSONArray()
+        history.takeLast(30).forEach { item ->
+            if (item.role == "user" || item.role == "assistant") {
+                messages.put(JSONObject().put("role", item.role).put("content", item.content))
+            }
+        }
+        return JSONObject()
+            .put("model", model)
+            .put("system", systemPrompt)
+            .put("messages", messages)
+            .put("max_tokens", 1800)
+            .toString()
+    }
+
+    private fun parseOpenAiAnswer(root: JSONObject): String {
+        val choices = root.optJSONArray("choices")
+            ?: throw IllegalStateException("پاسخ مدل فاقد choices است.")
+        if (choices.length() == 0) throw IllegalStateException("مدل پاسخ خالی برگرداند.")
+        val message = choices.getJSONObject(0).optJSONObject("message")
+            ?: throw IllegalStateException("ساختار پاسخ مدل نامعتبر است.")
+        return extractText(message.opt("content"))
+    }
+
+    private fun parseAnthropicAnswer(root: JSONObject): String = extractText(root.opt("content"))
+
+    private fun extractText(content: Any?): String = when (content) {
+        is String -> content.trim()
+        is JSONArray -> buildString {
+            for (i in 0 until content.length()) {
+                val part = content.optJSONObject(i)
+                if (part?.optString("type") == "text" || part?.has("text") == true) {
+                    append(part?.optString("text").orEmpty())
+                }
+            }
+        }.trim()
+        else -> ""
     }
 }

@@ -38,9 +38,13 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private var ttsReady = false
     private var speakReplies = true
     private var busy = false
+    private var activeProvider = "openrouter"
+    private var activeProtocol = "openai"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        activeProvider = SecureStore.loadProvider(this)
+        activeProtocol = SecureStore.loadProtocol(this)
         history.addAll(SecureStore.loadHistory(this))
         tts = TextToSpeech(this, this)
         buildUi()
@@ -66,7 +70,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
         header.addView(smallButton("تنظیمات") { showSettings() })
         page.addView(header)
-        page.addView(label("دستیار فارسی • نسخه ۰.۲.۰", 12, Color.LTGRAY))
+        page.addView(label("دستیار فارسی • نسخه ۰.۳.۰", 12, Color.LTGRAY))
 
         status = label("آماده‌ام.", 12, Color.rgb(190, 190, 200))
         status.setPadding(0, 8, 0, 8)
@@ -96,7 +100,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             maxLines = 5
             gravity = Gravity.TOP or Gravity.RIGHT
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-            background = rounded(Color.rgb(30, 30, 40), 16)
+            background = rounded(Color.rgb(30, 30, 40), 16f)
         }
         val inputRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -146,7 +150,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private fun renderHistory() {
         if (history.isEmpty()) {
-            transcript.text = "سلام! من WINNER AI هستم.\nکلید OpenRouter را از تنظیمات وارد کن و گفت‌وگو را شروع کن."
+            transcript.text = "سلام! من WINNER AI هستم.\nکلید سرویس هوش مصنوعی را از تنظیمات وارد کن و گفت‌وگو را شروع کن."
             return
         }
         transcript.text = history.joinToString("\n\n") { item ->
@@ -166,13 +170,13 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         if (busy) return
         val prompt = messageInput.text.toString().trim()
         if (prompt.isBlank()) return
-        val key = SecureStore.loadApiKey(this)
+        val key = SecureStore.loadApiKey(this, activeProvider)
         if (key.isNullOrBlank()) {
-            status.text = "ابتدا کلید OpenRouter را از تنظیمات ذخیره کن."
+            status.text = "ابتدا کلید API سرویس انتخاب‌شده را از تنظیمات ذخیره کن."
             showSettings()
             return
         }
-        val model = SecureStore.loadModel(this)
+        val model = SecureStore.loadModel(this, activeProvider)
         appendMessage(ChatMessage("user", prompt))
         messageInput.setText("")
         hideKeyboard()
@@ -181,7 +185,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val snapshot = history.toList()
         worker.execute {
             try {
-                val answer = client.complete(key, model, snapshot)
+                val answer = client.complete(key, model, snapshot, activeProvider, activeProtocol)
                 runOnUiThread {
                     appendMessage(ChatMessage("assistant", answer))
                     status.text = "پاسخ دریافت شد."
@@ -213,21 +217,41 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             orientation = LinearLayout.VERTICAL
             setPadding(20, 8, 20, 4)
         }
+        val providerSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                listOf("OpenRouter", "AgentRouter.org"))
+            setSelection(if (activeProvider == "agentrouter") 1 else 0)
+        }
+        val protocolSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                listOf("OpenAI Compatible", "Anthropic Messages (Claude)"))
+            setSelection(if (activeProtocol == "anthropic") 1 else 0)
+        }
         val keyField = EditText(this).apply {
-            hint = "کلید OpenRouter"
+            hint = "کلید API سرویس انتخاب‌شده"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setSingleLine(true)
             setTextColor(Color.WHITE)
             setHintTextColor(Color.GRAY)
-            setText(SecureStore.loadApiKey(this@MainActivity).orEmpty())
+            setText(SecureStore.loadApiKey(this@MainActivity, activeProvider).orEmpty())
         }
         val modelField = EditText(this).apply {
-            hint = "شناسه مدل؛ نمونه: openrouter/auto"
+            hint = "شناسه مدل؛ مثال: gpt-5.5 یا openrouter/auto"
             setSingleLine(true)
             setTextColor(Color.WHITE)
             setHintTextColor(Color.GRAY)
-            setText(SecureStore.loadModel(this@MainActivity))
+            setText(SecureStore.loadModel(this@MainActivity, activeProvider))
         }
+        providerSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val provider = if (position == 1) "agentrouter" else "openrouter"
+                keyField.setText(SecureStore.loadApiKey(this@MainActivity, provider).orEmpty())
+                modelField.setText(SecureStore.loadModel(this@MainActivity, provider))
+                protocolSpinner.isEnabled = provider == "agentrouter"
+            }
+        }
+        protocolSpinner.isEnabled = activeProvider == "agentrouter"
         val showKey = CheckBox(this).apply {
             text = "نمایش کلید API"
             setTextColor(Color.WHITE)
@@ -244,29 +268,45 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             isChecked = speakReplies
             setOnCheckedChangeListener { _, checked -> speakReplies = checked }
         }
-        panel.addView(label("کلید API فقط روی دستگاه رمزنگاری می‌شود؛ آن را در مخزن یا چت ارسال نکن.", 12, Color.LTGRAY))
+        panel.addView(label("سرویس‌دهنده", 13, Color.LTGRAY))
+        panel.addView(providerSpinner)
+        panel.addView(label("قالب API (برای AgentRouter)", 13, Color.LTGRAY))
+        panel.addView(protocolSpinner)
+        panel.addView(label("Base URL برای AgentRouter: OpenAI = https://co.agentrouter.org/v1 | Anthropic = https://co.agentrouter.org", 11, Color.LTGRAY))
         panel.addView(keyField)
         panel.addView(showKey)
-        panel.addView(label("مدل OpenRouter", 13, Color.LTGRAY))
+        panel.addView(label("شناسه مدل فعال در حساب", 13, Color.LTGRAY))
         panel.addView(modelField)
+        panel.addView(label("کلیدها با Android Keystore رمزنگاری و فقط روی همین دستگاه نگهداری می‌شوند.", 11, Color.LTGRAY))
         panel.addView(autoSpeak)
         AlertDialog.Builder(this)
             .setTitle("تنظیمات WINNER AI")
             .setView(panel)
             .setPositiveButton("ذخیره") { _, _ ->
+                val provider = if (providerSpinner.selectedItemPosition == 1) "agentrouter" else "openrouter"
+                val protocol = if (provider == "agentrouter" && protocolSpinner.selectedItemPosition == 1) "anthropic" else "openai"
                 val key = keyField.text.toString().trim()
-                val model = modelField.text.toString().trim().ifBlank { "openrouter/auto" }
+                val defaultModel = if (provider == "agentrouter") {
+                    if (protocol == "anthropic") "claude-opus-4-8" else "gpt-5.5"
+                } else "openrouter/auto"
+                val model = modelField.text.toString().trim().ifBlank { defaultModel }
                 try {
-                    if (key.isNotBlank()) SecureStore.saveApiKey(this, key)
-                    SecureStore.saveModel(this, model)
-                    status.text = "تنظیمات ذخیره شد."
+                    if (key.isNotBlank()) SecureStore.saveApiKey(this, key, provider)
+                    SecureStore.saveModel(this, model, provider)
+                    SecureStore.saveProvider(this, provider)
+                    SecureStore.saveProtocol(this, protocol)
+                    activeProvider = provider
+                    activeProtocol = protocol
+                    status.text = "تنظیمات $provider ذخیره شد؛ مدل $model آماده است."
                 } catch (e: Exception) {
                     status.text = "ذخیره‌سازی ناموفق: ${e.message}"
                 }
             }
-            .setNeutralButton("حذف کلید") { _, _ ->
-                SecureStore.clearApiKey(this)
-                status.text = "کلید ذخیره‌شده حذف شد."
+            .setNeutralButton("حذف کلید این سرویس") { _, _ ->
+                val provider = if (providerSpinner.selectedItemPosition == 1) "agentrouter" else "openrouter"
+                SecureStore.clearApiKey(this, provider)
+                keyField.setText("")
+                status.text = "کلید سرویس انتخاب‌شده حذف شد."
             }
             .setNegativeButton("بستن", null)
             .show()

@@ -53,23 +53,43 @@ internal object SecureStore {
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun saveApiKey(context: Context, key: String) {
-        prefs(context).edit().putString("api_key", encrypt(key)).apply()
+    fun saveApiKey(context: Context, key: String, provider: String = "openrouter") {
+        prefs(context).edit().putString("${provider}_api_key", encrypt(key)).apply()
     }
 
-    fun loadApiKey(context: Context): String? =
-        prefs(context).getString("api_key", null)?.let { runCatching { decrypt(it) }.getOrNull() }
-
-    fun clearApiKey(context: Context) {
-        prefs(context).edit().remove("api_key").apply()
+    fun loadApiKey(context: Context, provider: String = "openrouter"): String? {
+        val stored = prefs(context).getString("${provider}_api_key", null)
+            ?: if (provider == "openrouter") prefs(context).getString("api_key", null) else null
+        return stored?.let { runCatching { decrypt(it) }.getOrNull() }
     }
 
-    fun saveModel(context: Context, model: String) {
-        prefs(context).edit().putString("model", model).apply()
+    fun clearApiKey(context: Context, provider: String = "openrouter") {
+        prefs(context).edit().remove("${provider}_api_key").apply { if (provider == "openrouter") remove("api_key") }
     }
 
-    fun loadModel(context: Context): String =
-        prefs(context).getString("model", "openrouter/auto") ?: "openrouter/auto"
+    fun saveModel(context: Context, model: String, provider: String = "openrouter") {
+        prefs(context).edit().putString("${provider}_model", model).apply()
+    }
+
+    fun loadModel(context: Context, provider: String = "openrouter"): String {
+        val fallback = if (provider == "agentrouter") "gpt-5.5" else "openrouter/auto"
+        return prefs(context).getString("${provider}_model", null)
+            ?: if (provider == "openrouter") prefs(context).getString("model", fallback) ?: fallback else fallback
+    }
+
+    fun saveProvider(context: Context, provider: String) {
+        prefs(context).edit().putString("provider", provider).apply()
+    }
+
+    fun loadProvider(context: Context): String =
+        prefs(context).getString("provider", "openrouter") ?: "openrouter"
+
+    fun saveProtocol(context: Context, protocol: String) {
+        prefs(context).edit().putString("agentrouter_protocol", protocol).apply()
+    }
+
+    fun loadProtocol(context: Context): String =
+        prefs(context).getString("agentrouter_protocol", "openai") ?: "openai"
 
     fun saveHistory(context: Context, messages: List<ChatMessage>) {
         val array = JSONArray()
