@@ -5,7 +5,7 @@ import re
 from argon2 import PasswordHasher
 
 root = Path(__file__).resolve().parent.parent
-username = input("Admin username [winner-admin]: ").strip() or "winner-admin"
+username = input("Admin username [Amir_nz7]: ").strip() or "Amir_nz7"
 if not re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", username):
     raise SystemExit("Use only letters, numbers, dot, underscore and hyphen in the username")
 password = getpass("Choose admin password (at least 14 characters): ")
@@ -19,7 +19,7 @@ values = {
     "AI_CONFIG_ENCRYPTION_KEY": secrets.token_hex(32),
     "ADMIN_PANEL_USERNAME": username,
     "ADMIN_PANEL_PASSWORD_HASH": password_hash,
-    "ADMIN_PANEL_COOKIE_SECURE": "false",
+    "ADMIN_PANEL_COOKIE_SECURE": "true",
 }
 path = root / ".winner-admin.env"
 path.write_text("".join(f"{k}='{v}'\n" for k, v in values.items()), encoding="utf-8")

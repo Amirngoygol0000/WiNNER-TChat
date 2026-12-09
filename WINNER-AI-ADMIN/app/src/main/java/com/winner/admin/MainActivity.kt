@@ -28,11 +28,11 @@ class MainActivity : AppCompatActivity() {
         override fun loadForRequest(url: HttpUrl): List<Cookie> = saved[url.host] ?: emptyList()
     }
     private val http = OkHttpClient.Builder().cookieJar(cookieJar).build()
-    private val base = "http://127.0.0.1:8000"
+    private var base = ""
     private var csrf = ""
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 
-    override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); showLogin() }
+    override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); base = getSharedPreferences("winner_admin", MODE_PRIVATE).getString("server_url", "") ?: ""; showLogin() }
 
     private fun request(method: String, path: String, data: JSONObject? = null): JSONObject {
         val builder = Request.Builder().url(base + path).header("Accept", "application/json")
@@ -49,21 +49,25 @@ class MainActivity : AppCompatActivity() {
     private fun async(block: () -> Unit) { worker.execute { try { block() } catch (e: Exception) { runOnUiThread { toast(e.message ?: "ارتباط با سرور برقرار نشد") } } } }
 
     private fun showLogin() {
-        val page = page(); page.addView(hero("WINNER AI  /  ADMIN", "کنسول مدیریت خصوصی", "دسترسی محلی و امن به تنظیمات سرویس")); page.addView(label("ورود مدیر اصلی", 17, WHITE, true))
+        val page = page(); page.addView(hero("WINNER AI  /  ADMIN", "کنسول مدیریت خصوصی", "اتصال امن از هر اینترنت به سرور مرکزی")); page.addView(label("آدرس سرور امن (HTTPS)", 14, WHITE, true))
+        val endpoint = field("https://api.example.com").apply { setText(base) }; page.addView(endpoint)
+        page.addView(label("ورود مدیر اصلی", 17, WHITE, true))
         val user = field("نام کاربری مدیر"); val pass = field("رمز عبور مدیر", true); page.addView(user); page.addView(pass)
         page.addView(primaryButton("ورود امن  →") {
-            val u = user.text.toString().trim(); val p = pass.text.toString()
+            val u = user.text.toString().trim(); val p = pass.text.toString(); val server = endpoint.text.toString().trim().trimEnd('/')
+            if (!server.startsWith("https://", ignoreCase = true) || server.length < 12) { toast("برای امنیت، آدرس سرور باید با https:// شروع شود"); return@primaryButton }
             if (u.isBlank() || p.isBlank()) { toast("نام کاربری و رمز را وارد کن"); return@primaryButton }
+            base = server; getSharedPreferences("winner_admin", MODE_PRIVATE).edit().putString("server_url", base).apply()
             async { val result = request("POST", "/v1/admin-panel/login", JSONObject().put("username", u).put("password", p)); csrf = result.optString("csrf_token"); runOnUiThread { pass.text.clear(); showDashboard() } }
         })
-        page.addView(label("ابتدا سرور محلی را در Termux اجرا کن. این برنامه فقط به 127.0.0.1 متصل می‌شود.", 12, MUTED)); setContentView(scroll(page))
+        page.addView(label("سرور باید از اینترنت قابل دسترس باشد و گواهی TLS معتبر داشته باشد. رمز عبور فقط در سرور بررسی می‌شود.", 12, MUTED)); setContentView(scroll(page))
     }
     private fun showDashboard() {
         val page = page(); page.addView(hero("WINNER AI  /  CONTROL CENTER", "داشبورد مدیریت", "کنترل سرویس، مدل‌ها و کاربران از همین دستگاه"))
         page.addView(primaryButton("نمای کلی سرویس  →") { loadOverview() }); page.addView(button("ارائه‌دهنده‌ها و مدل‌ها  ·  API / MODELS") { loadProviders() })
         page.addView(button("تنظیمات هوش مصنوعی") { loadSettings() }); page.addView(button("مدیریت کاربران") { loadUsers() }); page.addView(button("گزارش فعالیت مدیر") { loadAudit() })
         page.addView(button("خروج از حساب مدیر") { async { request("POST", "/v1/admin-panel/logout", JSONObject()); csrf = ""; runOnUiThread { showLogin() } } })
-        page.addView(label("●  LOCAL HOST  ·  127.0.0.1:8000", 10, 0xFF72D8AA.toInt())); setContentView(scroll(page))
+        page.addView(label("●  ENCRYPTED REMOTE CONNECTION", 10, 0xFF72D8AA.toInt())); setContentView(scroll(page))
     }
     private fun loadOverview() = async {
         val o = request("GET", "/v1/admin-panel/overview")
