@@ -16,9 +16,11 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.text.InputType
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
+import android.view.inputmethod.EditorInfo
 import android.widget.*
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -32,6 +34,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private val backend = BackendClient()
     private val history = mutableListOf<ChatMessage>()
     private lateinit var transcript: LinearLayout
+    private lateinit var transcriptScroll: ScrollView
     private lateinit var messageInput: EditText
     private lateinit var status: TextView
     private lateinit var sendButton: Button
@@ -134,10 +137,10 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             orientation = LinearLayout.VERTICAL; setPadding(dp(10), dp(8), dp(10), dp(8))
             background = glass(Color.rgb(13, 17, 26), 22f); elevation = dp(5).toFloat()
         }
-        val scroll = ScrollView(this).apply { isFillViewport = true; clipToPadding = false; overScrollMode = View.OVER_SCROLL_NEVER }
+        transcriptScroll = ScrollView(this).apply { isFillViewport = true; clipToPadding = false; overScrollMode = View.OVER_SCROLL_NEVER }
         transcript = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(2), dp(4), dp(2), dp(8)) }
-        scroll.addView(transcript)
-        chatSurface.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        transcriptScroll.addView(transcript)
+        chatSurface.addView(transcriptScroll, LinearLayout.LayoutParams(-1, 0, 1f))
         root.addView(chatSurface, LinearLayout.LayoutParams(-1, 0, 1f).apply { bottomMargin = dp(10) })
 
         val composer = LinearLayout(this).apply {
@@ -159,12 +162,18 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             setPadding(dp(13), dp(11), dp(13), dp(11)); minLines = 1; maxLines = 3
             gravity = Gravity.TOP or Gravity.RIGHT; textDirection = View.TEXT_DIRECTION_FIRST_STRONG
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            imeOptions = EditorInfo.IME_ACTION_SEND
             background = rounded(Color.rgb(31, 37, 50), 15f)
         }
+        messageInput.setOnEditorActionListener { _, actionId, event ->
+            val send = actionId == EditorInfo.IME_ACTION_SEND ||
+                (event?.keyCode == KeyEvent.KEYCODE_ENTER && event.isShiftPressed.not() && event.action == KeyEvent.ACTION_DOWN)
+            if (send) { sendMessage(); true } else false
+        }
         inputRow.addView(messageInput, LinearLayout.LayoutParams(0, -2, 1f))
-        inputRow.addView(smallButton("🎙") { startSpeech() }.apply { textSize = 17f }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(7) })
+        inputRow.addView(smallButton("🎙") { startSpeech() }.apply { textSize = 17f; contentDescription = "ورود پیام با گفتار" }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(7) })
         composer.addView(inputRow)
-        sendButton = actionButton("ارسال پیام   ➤") { sendMessage() }
+        sendButton = actionButton("ارسال پیام   ➤") { sendMessage() }.apply { contentDescription = "ارسال پیام به WINNER AI" }
         composer.addView(sendButton, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(8) })
         root.addView(composer, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
 
@@ -213,6 +222,23 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             welcome.addView(label("خوش آمدی 👋", 20, Color.WHITE).apply { setTypeface(typeface, Typeface.BOLD) })
             welcome.addView(label("من WINNER AI هستم. هر پرسشی داری بنویس یا با میکروفون صحبت کن. برای شروع، اتصال سرور را از دکمهٔ بالای صفحه تنظیم کن.", 14, Color.rgb(178, 188, 202)).apply { setPadding(0, dp(10), 0, 0); gravity = Gravity.RIGHT })
             transcript.addView(welcome, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+            val starters = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            val suggestions = listOf(
+                "یک موضوع را ساده توضیح بده" to "یک موضوع پیچیده را ساده و با مثال توضیح بده.",
+                "متن را خلاصه کن" to "این متن را خلاصه و نکات مهمش را فهرست کن: ",
+                "برای یادگیری برنامه بده" to "برای یادگیری یک مهارت جدید، برنامه‌ای مرحله‌به‌مرحله پیشنهاد بده."
+            )
+            suggestions.forEachIndexed { index, item ->
+                starters.addView(smallButton(item.first) {
+                    messageInput.setText(item.second)
+                    messageInput.setSelection(messageInput.text.length)
+                    messageInput.requestFocus()
+                    (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
+                        .showSoftInput(messageInput, InputMethodManager.SHOW_IMPLICIT)
+                }, LinearLayout.LayoutParams(-2, dp(42)).apply { if (index > 0) marginStart = dp(7) })
+            }
+            val starterScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(starters) }
+            transcript.addView(starterScroll, LinearLayout.LayoutParams(-1, -2))
             return
         }
         history.forEach { item ->
@@ -223,6 +249,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             val params = LinearLayout.LayoutParams(if (user) (resources.displayMetrics.widthPixels * 0.84f).toInt() else -1, -2).apply { bottomMargin = dp(9); if (user) gravity = Gravity.END }
             transcript.addView(bubble, params)
         }
+        transcriptScroll.post { transcriptScroll.fullScroll(View.FOCUS_DOWN) }
     }
 
     private fun appendMessage(message: ChatMessage) {
