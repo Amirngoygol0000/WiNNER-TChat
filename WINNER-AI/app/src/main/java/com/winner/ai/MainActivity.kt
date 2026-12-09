@@ -42,6 +42,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private var busy = false
     private var autoSendAfterSpeech = false
     private var voiceSessionActive = false
+    private var voicePanel: VoiceAssistantPanel? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -112,8 +113,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
         val featureRow = row().apply { gravity = Gravity.CENTER; setPadding(0, 0, 0, dp(12)) }
         featureRow.addView(feature("گفت‌وگو", "چت هوشمند", "✦", true) { messageInput.requestFocus() }, LinearLayout.LayoutParams(0, dp(88), 1f).apply { marginEnd = dp(6) })
-        featureRow.addView(feature("مکالمه", "ورودی صوتی", "◉", true) { startSpeech() }, LinearLayout.LayoutParams(0, dp(88), 1f).apply { marginEnd = dp(6) })
-        featureRow.addView(feature("بیدارباش", "سلام وینر", "⌁", true) { startWakeWord() }, LinearLayout.LayoutParams(0, dp(88), 1f).apply { marginEnd = dp(6) })
+        featureRow.addView(feature("مکالمه", "دستیار صوتی", "◉", true) { showVoiceAssistant() }, LinearLayout.LayoutParams(0, dp(88), 1f).apply { marginEnd = dp(6) })
+        featureRow.addView(feature("بیدارباش", "سلام وینر", "⌁", true) { showVoiceAssistant() }, LinearLayout.LayoutParams(0, dp(88), 1f).apply { marginEnd = dp(6) })
         featureRow.addView(feature("دستگاه", "ابزارها", "⌘", true) { showDeviceShortcuts() }, LinearLayout.LayoutParams(0, dp(88), 1f))
         root.addView(featureRow)
 
@@ -163,7 +164,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val dock = row().apply { gravity = Gravity.CENTER; setPadding(0, dp(2), 0, 0) }
         dock.addView(smallButton("＋ جدید") { confirmClearHistory() }, LinearLayout.LayoutParams(0, dp(43), 1f).apply { marginEnd = dp(5) })
         dock.addView(smallButton("⌘ میان‌برها") { showDeviceShortcuts() }, LinearLayout.LayoutParams(0, dp(43), 1f).apply { marginEnd = dp(5) })
-        dock.addView(smallButton("◉ سلام وینر") { startWakeWord() }, LinearLayout.LayoutParams(0, dp(43), 1f).apply { marginEnd = dp(5) })
+        dock.addView(smallButton("◉ دستیار صوتی") { showVoiceAssistant() }, LinearLayout.LayoutParams(0, dp(43), 1f).apply { marginEnd = dp(5) })
         dock.addView(smallButton("⚙ روت") { showRootControls() }, LinearLayout.LayoutParams(0, dp(43), 1f))
         root.addView(dock)
         val future = label("در مسیر توسعه: حافظهٔ هوشمند  •  اتوماسیون  •  ابزارهای بیشتر  •  اتصال‌های جدید", 9, Color.rgb(91, 103, 123)).apply {
@@ -434,7 +435,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         runCatching {
             val intent = Intent(this, WakeWordService::class.java)
             if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
-            status.text = "شنوندهٔ «سلام وینر» در پس‌زمینه فعال شد؛ اعلان دائمی روشن است. پس از بیدارباش، صفحهٔ دستیار برای ادامهٔ مکالمه باز می‌شود."
+            status.text = "شنوندهٔ «سلام وینر» در پس‌زمینه فعال شد؛ اعلان دائمی روشن است. برای بازشدن دستیار، اعلان بیدارباش را لمس کن."; voicePanel?.setStatus("بیدارباش فعال است؛ عبارت «سلام وینر» را بگو.")
         }.onFailure { status.text = "شروع فعال‌سازی صوتی ممکن نشد: ${it.message}" }
     }
 
@@ -443,7 +444,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         autoSendAfterSpeech = false
         stopService(Intent(this, WakeWordService::class.java))
         runCatching { speech?.cancel(); tts?.stop() }
-        status.text = "شنوندهٔ بیدارباش و مکالمهٔ صوتی متوقف شد."
+        status.text = "شنوندهٔ بیدارباش و مکالمهٔ صوتی متوقف شد."; voicePanel?.setStatus("شنونده و مکالمه متوقف شدند.")
     }
 
     private fun checkRootStatus() {
@@ -470,37 +471,109 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             return
         }
         speech?.destroy()
-        speech = SpeechRecognizer.createSpeechRecognizer(this)
+        speech = if (android.os.Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
+            SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
+        } else SpeechRecognizer.createSpeechRecognizer(this)
         speech = speech!!.apply {
             setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) { status.text = "گوش می‌دهم…" }
+                override fun onReadyForSpeech(params: Bundle?) { status.text = "گوش می‌دهم…"; voicePanel?.setStatus("گوش می‌دهم؛ فرمانت را بگو.") }
                 override fun onBeginningOfSpeech() {}
                 override fun onRmsChanged(rmsdB: Float) {}
                 override fun onBufferReceived(buffer: ByteArray?) {}
-                override fun onEndOfSpeech() { status.text = "در حال تبدیل گفتار…" }
-                override fun onError(error: Int) { autoSendAfterSpeech = false; status.text = "تشخیص گفتار ناموفق بود؛ کد $error." }
+                override fun onEndOfSpeech() { status.text = "در حال تبدیل گفتار…"; voicePanel?.setStatus("در حال تشخیص گفتار…") }
+                override fun onError(error: Int) { autoSendAfterSpeech = false; status.text = "تشخیص گفتار ناموفق بود؛ کد $error."; voicePanel?.setStatus("تشخیص گفتار ناموفق بود؛ دوباره تلاش کن.") }
                 override fun onResults(results: Bundle?) {
                     val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                    if (!text.isNullOrBlank()) messageInput.setText(text)
+                    if (!text.isNullOrBlank()) { messageInput.setText(text); voicePanel?.setTranscript(text) }
                     if (autoSendAfterSpeech && !text.isNullOrBlank()) {
                         autoSendAfterSpeech = false
-                        status.text = "فرمان صوتی دریافت شد؛ در حال ارسال…"
+                        status.text = "فرمان صوتی دریافت شد؛ در حال ارسال…"; voicePanel?.setStatus("فرمان دریافت شد؛ در حال پردازش…")
                         sendMessage()
-                    } else status.text = "متن آماده است؛ برای ارسال دکمهٔ ارسال را بزن."
+                    } else {
+                        status.text = "متن آماده است؛ برای ارسال دکمهٔ ارسال را بزن."
+                        voicePanel?.setStatus("متن تشخیص داده شد؛ ویرایش و ارسال کن.")
+                    }
                 }
                 override fun onPartialResults(partialResults: Bundle?) {}
                 override fun onEvent(eventType: Int, params: Bundle?) {}
             })
         }
-        status.text = "تشخیص گفتار آنلاین فعال شد؛ صدای ورودی به سرویس تشخیص گفتار سیستم ارسال می‌شود…"
+        status.text = "تشخیص گفتار سیستم فعال شد؛ در صورت پشتیبانی، پردازش روی دستگاه انجام می‌شود…"
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, android.os.Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this))
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fa-IR")
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
         }
         runCatching { speech?.startListening(intent) }
             .onFailure { status.text = "شروع میکروفون ناموفق بود: ${it.message}" }
+    }
+
+    private fun showVoiceAssistant() {
+        if (voicePanel != null) { voicePanel?.show(); return }
+        voicePanel = VoiceAssistantPanel(this, object : VoiceAssistantPanel.Listener {
+            override fun onListen() { voiceSessionActive=true; autoSendAfterSpeech=true; startSpeech() }
+            override fun onStop() {
+                voiceSessionActive=false; autoSendAfterSpeech=false
+                runCatching { speech?.cancel(); tts?.stop() }
+                status.text="مکالمهٔ صوتی متوقف شد."
+                voicePanel?.setStatus("میکروفون مکالمه متوقف شد.")
+            }
+            override fun onSend(text:String) { messageInput.setText(text); sendMessage() }
+            override fun onSpeakLast() { speakLastAnswer() }
+            override fun onStartWakeWord() { startWakeWord() }
+            override fun onStopWakeWord() { stopWakeWord() }
+            override fun onTtsSettings() { showTtsVoiceSettings() }
+            override fun onVoiceSettings() { showVoiceTuningDialog() }
+            override fun onDismiss() {
+                voiceSessionActive=false; autoSendAfterSpeech=false
+                runCatching { speech?.cancel(); tts?.stop() }
+                voicePanel=null
+            }
+        })
+        voicePanel?.show()
+    }
+
+    private fun showTtsVoiceSettings() {
+        val voices=tts?.voices?.toList().orEmpty().sortedWith(
+            compareBy<android.speech.tts.Voice> { if(it.locale.language=="fa") 0 else 1 }
+                .thenBy { it.locale.displayName }.thenBy { it.name }
+        )
+        val labels=voices.map { it.locale.displayName+" — "+it.name+(if(it.isNetworkConnectionRequired) " • آنلاین" else " • آفلاین") }.toTypedArray()
+        val builder=AlertDialog.Builder(this).setTitle("موتور و صدای گفتار")
+        if(labels.isNotEmpty()) builder.setItems(labels) { _,which ->
+            val selected=voices[which]
+            runCatching {
+                tts?.voice=selected; tts?.setLanguage(selected.locale); ttsReady=true
+                getSharedPreferences("winner_voice",MODE_PRIVATE).edit().putString("voice_name",selected.name).apply()
+                status.text="صدای "+selected.locale.displayName+" انتخاب شد."
+                voicePanel?.setStatus("صدای "+selected.locale.displayName+" فعال شد.")
+            }.onFailure { status.text="انتخاب صدا ناموفق بود: "+it.message }
+        } else builder.setMessage("موتور فعلی صدای قابل انتخابی گزارش نکرده است؛ از تنظیمات اندروید یک موتور گفتار نصب کن.")
+        builder.setNeutralButton("تنظیمات موتورهای گفتار") { _,_ -> runCatching { startActivity(Intent(android.speech.tts.TextToSpeech.Engine.ACTION_TTS_SETTINGS)) } }
+        builder.setPositiveButton("نصب داده‌های صوتی") { _,_ -> runCatching { startActivity(Intent(android.speech.tts.TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)) } }
+        builder.setNegativeButton("بستن",null).show()
+    }
+
+    private fun showVoiceTuningDialog() {
+        val prefs=getSharedPreferences("winner_voice",MODE_PRIVATE)
+        val speed=android.widget.SeekBar(this).apply { max=18; progress=((prefs.getFloat("speech_rate",1f)-.55f)*20f).toInt().coerceIn(0,18) }
+        val pitch=android.widget.SeekBar(this).apply { max=18; progress=((prefs.getFloat("speech_pitch",1f)-.55f)*20f).toInt().coerceIn(0,18) }
+        val box=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL; setPadding(dp(20),dp(8),dp(20),dp(4))
+            addView(label("سرعت خواندن",13,Color.WHITE)); addView(speed)
+            addView(label("زیر و بمی صدا",13,Color.WHITE)); addView(pitch)
+        }
+        AlertDialog.Builder(this).setTitle("تنظیم صدای WINNER").setView(box)
+            .setPositiveButton("ذخیره") { _,_ ->
+                val rate=.55f+speed.progress/20f; val tone=.55f+pitch.progress/20f
+                prefs.edit().putFloat("speech_rate",rate).putFloat("speech_pitch",tone).apply()
+                tts?.setSpeechRate(rate); tts?.setPitch(tone); status.text="سرعت و تُن صدا ذخیره شد."
+            }
+            .setNeutralButton("بازنشانی") { _,_ ->
+                prefs.edit().putFloat("speech_rate",1f).putFloat("speech_pitch",1f).apply()
+                tts?.setSpeechRate(1f); tts?.setPitch(1f)
+            }.setNegativeButton("لغو",null).show()
     }
 
     private fun speakLastAnswer() {
@@ -511,28 +584,60 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun speak(text: String) {
-        if (ttsReady) tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "winner-ai-${System.currentTimeMillis()}")
+        if (!ttsReady || text.isBlank()) return
+        val chunks = mutableListOf<String>()
+        var remaining = text.trim()
+        while (remaining.length > 3300) {
+            var cut = remaining.lastIndexOfAny(charArrayOf('。', '؟', '?', '!', '.', '\n'), 3300)
+            if (cut < 1200) cut = remaining.lastIndexOf(' ', 3300)
+            if (cut < 1) cut = 3300
+            chunks.add(remaining.substring(0, cut + 1).trim())
+            remaining = remaining.substring(cut + 1).trim()
+        }
+        if (remaining.isNotBlank()) chunks.add(remaining)
+        val prefix = "winner-ai-${System.currentTimeMillis()}"
+        chunks.forEachIndexed { index, chunk ->
+            val marker = if (index == chunks.lastIndex) "final" else "part"
+            tts?.speak(chunk, if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD,
+                null, "$prefix-$index-$marker")
+        }
     }
 
     override fun onInit(code: Int) {
         ttsReady = code == TextToSpeech.SUCCESS
         if (ttsReady) {
+            val voicePrefs=getSharedPreferences("winner_voice",MODE_PRIVATE)
+            tts?.setSpeechRate(voicePrefs.getFloat("speech_rate",1f))
+            tts?.setPitch(voicePrefs.getFloat("speech_pitch",1f))
             tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {}
                 override fun onError(utteranceId: String?) { runOnUiThread { if (voiceSessionActive) status.text = "پخش پاسخ صوتی ناموفق بود." } }
                 override fun onDone(utteranceId: String?) {
                     runOnUiThread {
-                        if (voiceSessionActive && !busy) {
-                            status.text = "گوش می‌دهم؛ برای پایان مکالمه «توقف میکروفون» را بزن."
+                        if (utteranceId?.endsWith("-final") == true && voiceSessionActive && !busy) {
+                            status.text = "گوش می‌دهم؛ برای پایان مکالمه «توقف» را بزن."; voicePanel?.setStatus("پاسخ تمام شد؛ دوباره گوش می‌دهم.")
                             startSpeech()
                         }
                     }
                 }
             })
-            val result = tts?.setLanguage(Locale("fa", "IR"))
-            if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
-                ttsReady = false
-                statusOrNull("صدای فارسی نصب نیست؛ می‌توانی از تنظیمات Text-to-Speech گوشی اضافه‌اش کنی.")
+            val voices = tts?.voices.orEmpty().toList()
+            val prefs = getSharedPreferences("winner_voice", MODE_PRIVATE)
+            val savedVoice = prefs.getString("voice_name", null)
+            val selected = voices.firstOrNull { it.name == savedVoice }
+                ?: voices.firstOrNull { it.locale.language == "fa" }
+                ?: tts?.defaultVoice
+            val languageResult = if (selected != null) {
+                tts?.voice = selected
+                tts?.setLanguage(selected.locale)
+            } else tts?.setLanguage(Locale("fa", "IR"))
+            if (selected != null && selected.locale.language != "fa") {
+                statusOrNull("صدای فارسی در موتور فعلی موجود نیست؛ صدای جایگزین فعال است.")
+            }
+            if (languageResult == TextToSpeech.LANG_MISSING_DATA || languageResult == TextToSpeech.LANG_NOT_SUPPORTED) {
+                val fallback = tts?.defaultVoice
+                if (fallback != null) { tts?.voice = fallback; tts?.setLanguage(fallback.locale) }
+                statusOrNull("صدای فارسی در موتور فعلی پشتیبانی نمی‌شود؛ صدای جایگزین فعال است. از بخش انتخاب موتور و صدا می‌توانی موتور دیگری نصب کنی.")
             }
         }
     }
@@ -548,6 +653,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             voiceSessionActive = true
             autoSendAfterSpeech = true
             status.text = "عبارت بیدارباش تشخیص داده شد؛ فرمانت را بگو."
+            showVoiceAssistant()
             window.decorView.post { startSpeech() }
         }
     }
@@ -560,6 +666,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     override fun onDestroy() {
         voiceSessionActive = false
+        voicePanel?.dismiss()
         speech?.destroy()
         tts?.stop()
         tts?.shutdown()
