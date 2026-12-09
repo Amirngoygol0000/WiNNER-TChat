@@ -1,0 +1,48 @@
+name: Windows standalone server build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "server/**"
+      - "requirements.txt"
+      - "packaging/**"
+      - ".github/workflows/windows-server-build.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller
+      - name: Run backend tests
+        env:
+          JWT_SECRET: ci-only-secret-not-for-production-0123456789abcdef
+        run: python -m pytest -q
+      - name: Build standalone executable
+        shell: pwsh
+        run: pyinstaller --noconfirm --clean --onefile --console --name WINNER-AI-SERVER --add-data "server/static/admin;server/static/admin" --collect-all uvicorn --collect-all livekit --collect-all nacl --collect-all argon2 --collect-all pydantic --hidden-import uvicorn.logging --hidden-import uvicorn.loops.auto --hidden-import uvicorn.protocols.http.auto --hidden-import uvicorn.protocols.websockets.auto --hidden-import uvicorn.lifespan.on packaging/windows_entry.py
+      - name: Verify executable
+        shell: pwsh
+        run: if (!(Test-Path "dist/WINNER-AI-SERVER.exe")) { throw "Executable was not produced" }
+      - name: Add setup guide
+        shell: pwsh
+        run: Copy-Item packaging/WINDOWS-README.txt dist/README-FIRST.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WINNER-AI-WINDOWS-STANDALONE
+          path: |
+            dist/WINNER-AI-SERVER.exe
+            dist/README-FIRST.txt
+          if-no-files-found: error
+          retention-days: 30
