@@ -43,14 +43,77 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private var autoSendAfterSpeech = false
     private var voiceSessionActive = false
     private var voicePanel: VoiceAssistantPanel? = null
+    private var appInitialized = false
+
+    private fun requiredStartupPermissions(): Array<String> = buildList {
+        add(Manifest.permission.RECORD_AUDIO)
+        if (android.os.Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+    }.toTypedArray()
+
+    private fun hasRequiredStartupPermissions(): Boolean = requiredStartupPermissions().all {
+        ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (hasRequiredStartupPermissions()) initializeApp() else showStartupPermissionGate()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (!appInitialized && hasRequiredStartupPermissions()) initializeApp()
+    }
+
+    private fun initializeApp() {
+        if (appInitialized || !hasRequiredStartupPermissions()) return
+        appInitialized = true
         history.addAll(SecureStore.loadHistory(this))
         tts = TextToSpeech(this, this)
         buildUi()
         renderHistory()
         handleWakeIntent(intent)
+    }
+
+    private fun showStartupPermissionGate() {
+        val missing = requiredStartupPermissions().filter {
+            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+        }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(26), dp(28), dp(26), dp(28))
+            setBackgroundColor(Color.rgb(7, 9, 15))
+        }
+        root.addView(label("راه‌اندازی اولیه WINNER AI", 24, Color.WHITE).apply {
+            setTypeface(typeface, Typeface.BOLD); gravity = Gravity.CENTER
+        })
+        root.addView(label("برای ورود به برنامه، مجوزهای ضروری زیر باید تأیید شوند:", 15, Color.LTGRAY).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(18), 0, dp(14))
+        })
+        if (Manifest.permission.RECORD_AUDIO in missing) root.addView(label("• میکروفون: تشخیص گفتار و مکالمه صوتی", 14, Color.WHITE).apply { gravity = Gravity.RIGHT; setPadding(0, dp(5), 0, dp(5)) })
+        if (Manifest.permission.POST_NOTIFICATIONS in missing) root.addView(label("• اعلان‌ها: نمایش وضعیت سرویس بیدارباش پس‌زمینه", 14, Color.WHITE).apply { gravity = Gravity.RIGHT; setPadding(0, dp(5), 0, dp(5)) })
+        root.addView(label("WINNER AI تا زمان تأیید همه مجوزهای ضروری وارد محیط اصلی نمی‌شود. مجوزها فقط برای قابلیت‌های توضیح‌داده‌شده استفاده می‌شوند.", 12, Color.rgb(160, 172, 190)).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(16), 0, dp(18))
+        })
+        val retry = Button(this).apply {
+            text = "تأیید مجوزهای ضروری"; isAllCaps = false
+            setOnClickListener {
+                val permanentlyDenied = missing.any { permission ->
+                    getSharedPreferences("startup_permissions", MODE_PRIVATE).getBoolean("asked_$permission", false) &&
+                        !ActivityCompat.shouldShowRequestPermissionRationale(this@MainActivity, permission)
+                }
+                if (permanentlyDenied) {
+                    startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                } else {
+                    missing.forEach { getSharedPreferences("startup_permissions", MODE_PRIVATE).edit().putBoolean("asked_$it", true).apply() }
+                    ActivityCompat.requestPermissions(this@MainActivity, missing.toTypedArray(), 1001)
+                }
+            }
+        }
+        root.addView(retry, LinearLayout.LayoutParams(-1, dp(52)))
+        val exit = Button(this).apply { text = "خروج از برنامه"; isAllCaps = false; setOnClickListener { finish() } }
+        root.addView(exit, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(10) })
+        setContentView(root)
     }
 
     private fun buildUi() {
@@ -415,6 +478,10 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 1001) {
+            if (hasRequiredStartupPermissions()) initializeApp() else showStartupPermissionGate()
+            return
+        }
         if (requestCode == 42 && grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) startWakeWord()
         if (requestCode == 41 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) startSpeech()
     }
