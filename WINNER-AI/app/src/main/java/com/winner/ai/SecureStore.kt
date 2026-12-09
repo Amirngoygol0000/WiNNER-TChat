@@ -106,6 +106,12 @@ internal object SecureStore {
     fun loadProviderName(context: Context): String =
         prefs(context).getString("custom_provider_name", "سرویس سفارشی") ?: "سرویس سفارشی"
 
+    fun saveServerUrl(context: Context, value: String) { prefs(context).edit().putString("backend_url", encrypt(value.trim().trimEnd('/'))).apply() }
+    fun loadServerUrl(context: Context): String = prefs(context).getString("backend_url", null)?.let { runCatching { decrypt(it) }.getOrNull() } ?: "http://127.0.0.1:8000"
+    fun saveBackendSession(context: Context, deviceId: String, token: String) { prefs(context).edit().putString("backend_device", encrypt(deviceId)).putString("backend_token", encrypt(token)).apply() }
+    fun loadBackendToken(context: Context): String? = prefs(context).getString("backend_token", null)?.let { runCatching { decrypt(it) }.getOrNull() }
+    fun clearBackendSession(context: Context) { prefs(context).edit().remove("backend_device").remove("backend_token").apply() }
+
     fun saveHistory(context: Context, messages: List<ChatMessage>) {
         val array = JSONArray()
         messages.takeLast(80).forEach {

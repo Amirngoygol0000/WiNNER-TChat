@@ -24,7 +24,7 @@ class WakeWordService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) { stopSelf(); return START_NOT_STICKY }
         stopped = false
-        if (Build.VERSION.SDK_INT < 31 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             stopSelf(); return START_NOT_STICKY
         }
         startForeground(NOTIFICATION_ID, notification())
@@ -36,7 +36,7 @@ class WakeWordService : Service() {
         if (listening || stopped) return
         runCatching {
             recognizer?.destroy()
-            recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(this).apply {
+            recognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
                 setRecognitionListener(object : RecognitionListener {
                     override fun onReadyForSpeech(params: Bundle?) { listening = true }
                     override fun onBeginningOfSpeech() {}
@@ -48,7 +48,7 @@ class WakeWordService : Service() {
                         listening = false
                         val phrase = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
                         if (phrase.contains("سلام وینر", ignoreCase = true) || phrase.contains("سلام winner", ignoreCase = true)) {
-                            val open = Intent(this@WakeWordService, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                            val open = Intent(this@WakeWordService, MainActivity::class.java).setAction("com.winner.ai.WAKE_TRIGGERED").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                             val pending = PendingIntent.getActivity(this@WakeWordService, 12, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
                             val manager = getSystemService(NotificationManager::class.java)
                             manager.notify(NOTIFICATION_ID, notification("عبارت فعال‌سازی شنیده شد؛ برای بازکردن دستیار اعلان را لمس کن.", pending))
@@ -62,7 +62,7 @@ class WakeWordService : Service() {
             val request = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fa-IR")
-                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
             }
             recognizer?.startListening(request)
@@ -73,7 +73,7 @@ class WakeWordService : Service() {
         android.os.Handler(mainLooper).postDelayed({ if (!stopped) startListening() }, 900)
     }
 
-    private fun notification(message: String = "میکروفون فقط برای شنیدن «سلام وینر» فعال است.", content: PendingIntent? = null): Notification {
+    private fun notification(message: String = "میکروفون برای شنیدن آنلاین «سلام وینر» فعال است؛ صدا به سرویس تشخیص گفتار سیستم ارسال می‌شود.", content: PendingIntent? = null): Notification {
         val open = content ?: PendingIntent.getActivity(this, 11, Intent(this, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 13, Intent(this, WakeWordService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         return if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, channelId)

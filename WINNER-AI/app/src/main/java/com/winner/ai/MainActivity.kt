@@ -12,6 +12,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -27,7 +28,7 @@ import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private val worker = Executors.newSingleThreadExecutor()
-    private val client = OpenRouterClient()
+    private val backend = BackendClient()
     private val history = mutableListOf<ChatMessage>()
     private lateinit var transcript: TextView
     private lateinit var messageInput: EditText
@@ -38,17 +39,16 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private var ttsReady = false
     private var speakReplies = true
     private var busy = false
-    private var activeProvider = "openrouter"
-    private var activeProtocol = "openai"
+    private var autoSendAfterSpeech = false
+    private var voiceSessionActive = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        activeProvider = SecureStore.loadProvider(this)
-        activeProtocol = SecureStore.loadProtocol(this)
         history.addAll(SecureStore.loadHistory(this))
         tts = TextToSpeech(this, this)
         buildUi()
         renderHistory()
+        handleWakeIntent(intent)
     }
 
     private fun buildUi() {
@@ -68,9 +68,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             setTypeface(typeface, Typeface.BOLD)
         }
         header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
-        header.addView(smallButton("تنظیمات") { showSettings() })
+        header.addView(smallButton("تنظیمات سرور") { showServerSettings() })
         page.addView(header)
-        page.addView(label("دستیار فارسی • نسخه ۰.۴.۰", 12, Color.LTGRAY))
+        page.addView(label("دستیار فارسی آنلاین • نسخه ۰.۵.۰", 12, Color.LTGRAY))
 
         status = label("آماده‌ام.", 12, Color.rgb(190, 190, 200))
         status.setPadding(0, 8, 0, 8)
@@ -117,6 +117,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
         quickRow.addView(smallButton("گفت‌وگوی جدید") { confirmClearHistory() })
         quickRow.addView(smallButton("میان‌بر گوشی") { showDeviceShortcuts() })
+        quickRow.addView(smallButton("کنترل روت امن") { showRootControls() })
         quickRow.addView(smallButton("خواندن پاسخ") { speakLastAnswer() })
         page.addView(quickRow)
         val systemRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
@@ -155,7 +156,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private fun renderHistory() {
         if (history.isEmpty()) {
-            transcript.text = "سلام! من WINNER AI هستم.\nکلید سرویس هوش مصنوعی را از تنظیمات وارد کن و گفت‌وگو را شروع کن."
+            transcript.text = "سلام! من WINNER AI هستم.\nاز تنظیمات سرور به پنل مدیریت متصل شو و گفت‌وگو را شروع کن."
             return
         }
         transcript.text = history.joinToString("\n\n") { item ->
@@ -175,35 +176,82 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         if (busy) return
         val prompt = messageInput.text.toString().trim()
         if (prompt.isBlank()) return
-        val key = SecureStore.loadApiKey(this, activeProvider).orEmpty()
-        if (key.isNullOrBlank() && activeProvider != "custom") {
-            status.text = "ابتدا کلید API سرویس انتخاب‌شده را از تنظیمات ذخیره کن."
-            showSettings()
-            return
-        }
-        val model = SecureStore.loadModel(this, activeProvider)
+        val token = SecureStore.loadBackendToken(this)
+        if (token.isNullOrBlank()) { showRegistrationDialog(); return }
+        val base = SecureStore.loadServerUrl(this)
         appendMessage(ChatMessage("user", prompt))
         messageInput.setText("")
         hideKeyboard()
         setBusy(true)
-        status.text = "در حال دریافت پاسخ از $model …"
-        val snapshot = history.toList()
+        status.text = "در حال ارتباط با سرور WINNER AI…"
+        val snapshot = history.takeLast(12).toList()
         worker.execute {
             try {
-                val answer = client.complete(key, model, snapshot, activeProvider, activeProtocol, SecureStore.loadBaseUrl(this, activeProvider))
+                val answer = backend.chat(base, token, snapshot)
                 runOnUiThread {
-                    appendMessage(ChatMessage("assistant", answer))
-                    status.text = "پاسخ دریافت شد."
+                    appendMessage(ChatMessage("assistant", answer.reply))
+                    status.text = "پاسخ از ${answer.provider.ifBlank { "مدل مرکزی" }} • ${answer.model}"
                     setBusy(false)
-                    if (speakReplies && ttsReady) speak(answer)
+                    if (speakReplies && ttsReady) speak(answer.reply)
                 }
             } catch (e: Exception) {
                 runOnUiThread {
-                    status.text = e.message ?: "ارتباط برقرار نشد."
+                    if ((e.message ?: "").contains("Unknown device") || (e.message ?: "").contains("Invalid or expired")) SecureStore.clearBackendSession(this)
+                    status.text = e.message ?: "ارتباط با سرور برقرار نشد."
                     setBusy(false)
                 }
             }
         }
+    }
+
+    private fun showRegistrationDialog() {
+        val name = EditText(this).apply { hint = "نام نمایشی (۲ تا ۲۴ نویسه)"; setSingleLine(true); setTextColor(Color.WHITE); setHintTextColor(Color.GRAY) }
+        val consent = CheckBox(this).apply { text = "می‌پذیرم پیام‌ها برای تولید پاسخ به سرور محلی/میزبان و ارائه‌دهندهٔ هوش مصنوعی انتخاب‌شده در پنل مدیریت ارسال شوند."; setTextColor(Color.WHITE) }
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 8, 20, 8); addView(name); addView(consent) }
+        AlertDialog.Builder(this).setTitle("اتصال به WINNER AI").setMessage("برای استفاده از مدل مرکزی، یک نام انتخاب کن و اطلاعیهٔ پردازش ابری را بخوان.").setView(panel)
+            .setPositiveButton("ثبت و اتصال") { _, _ ->
+                val display = name.text.toString().trim()
+                if (display.length !in 2..24 || !consent.isChecked) { status.text = "نام معتبر و تأیید اطلاعیه لازم است."; return@setPositiveButton }
+                status.text = "در حال ثبت دستگاه در سرور…"
+                worker.execute {
+                    try {
+                        val base = SecureStore.loadServerUrl(this)
+                        val cfg = backend.config(base)
+                        if (!cfg.registrationOpen) throw IllegalStateException("ثبت‌نام در پنل مدیریت بسته شده است.")
+                        val (id, token) = backend.register(base, display)
+                        SecureStore.saveBackendSession(this, id, token)
+                        runOnUiThread { status.text = "دستگاه به سرور متصل شد. مدل: ${cfg.model.ifBlank { "مدل پیش‌فرض پنل" }}" }
+                    } catch (e: Exception) { runOnUiThread { status.text = "اتصال ناموفق: ${e.message}" } }
+                }
+            }.setNegativeButton("فعلاً نه", null).show()
+    }
+
+    private fun showServerSettings() {
+        val url = EditText(this).apply { hint = "آدرس سرور؛ پیش‌فرض: http://127.0.0.1:8000"; setSingleLine(true); setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); setText(SecureStore.loadServerUrl(this@MainActivity)) }
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 8, 20, 4); addView(label("آدرس سروری که پنل مدیریت روی آن اجرا می‌شود", 13, Color.LTGRAY)); addView(url) }
+        AlertDialog.Builder(this).setTitle("اتصال به پنل مدیریت").setView(panel)
+            .setPositiveButton("ذخیره و آزمایش") { _, _ ->
+                val value = url.text.toString().trim().trimEnd('/')
+                try {
+                    val uri = java.net.URI(value)
+                    require(uri.host != null && (uri.scheme == "https" || (uri.scheme == "http" && uri.host.lowercase() in setOf("127.0.0.1", "localhost", "10.0.2.2")))) { "برای سرور راه دور HTTPS لازم است؛ HTTP فقط برای localhost مجاز است." }
+                    SecureStore.saveServerUrl(this, value)
+                    status.text = "در حال آزمایش اتصال…"
+                    worker.execute { try { val cfg = backend.config(value); runOnUiThread { status.text = if (cfg.maintenance) "سرور در حالت تعمیر است." else "اتصال موفق • ${cfg.provider} / ${cfg.model} ${cfg.announcement}" } } catch (e: Exception) { runOnUiThread { status.text = "اتصال ناموفق: ${e.message}" } } }
+                } catch (e: Exception) { status.text = "نشانی نامعتبر: ${e.message}" }
+            }.setNeutralButton("ثبت دستگاه / موافقت با پردازش") { _, _ -> showRegistrationDialog() }
+            .setNegativeButton("قطع اتصال") { _, _ -> SecureStore.clearBackendSession(this); status.text = "نشست سرور پاک شد." }.show()
+    }
+
+    private fun showRootControls() {
+        val actions = arrayOf("نمایش وضعیت روت و مشخصات گوشی", "افزایش سرعت انیمیشن‌ها به ۰٫۵ برابر", "بازگردانی انیمیشن‌ها به حالت عادی")
+        AlertDialog.Builder(this).setTitle("کنترل روت محدود و امن").setItems(actions) { _, which ->
+            val message = when (which) { 0 -> "فقط اطلاعات دستگاه خوانده می‌شود."; 1 -> "سه مقیاس انیمیشن اندروید به ۰٫۵ تغییر می‌کند؛ هیچ پارتیشن یا فایل سیستمی تغییر نمی‌کند."; else -> "سه مقیاس انیمیشن به مقدار عادی ۱ بازمی‌گردد." }
+            AlertDialog.Builder(this).setMessage(message).setPositiveButton("تأیید و اجرا") { _, _ ->
+                status.text = "در حال اجرای عملیات مجاز روت…"
+                worker.execute { val result = runCatching { when (which) { 0 -> RootControl.deviceSummary(); 1 -> RootControl.setAnimations(true); else -> RootControl.setAnimations(false) } }.fold({ it }, { "عملیات انجام نشد: ${it.message}" }); runOnUiThread { status.text = result } }
+            }.setNegativeButton("لغو", null).show()
+        }.setNegativeButton("بستن", null).show()
     }
 
     private fun setBusy(value: Boolean) {
@@ -215,163 +263,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private fun hideKeyboard() {
         (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
             .hideSoftInputFromWindow(messageInput.windowToken, 0)
-    }
-
-    private fun showSettings() {
-        val panel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(20, 8, 20, 4)
-        }
-        val providerSpinner = Spinner(this).apply {
-            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
-                listOf("OpenRouter", "AgentRouter.org", "سرویس سفارشی / سرور آفلاین"))
-            setSelection(when (activeProvider) { "agentrouter" -> 1; "custom" -> 2; else -> 0 })
-        }
-        val protocolSpinner = Spinner(this).apply {
-            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
-                listOf("OpenAI Compatible", "Anthropic Messages (Claude)"))
-            setSelection(if (activeProtocol == "anthropic") 1 else 0)
-        }
-        val baseUrlField = EditText(this).apply {
-            hint = "Base URL؛ نمونه: http://127.0.0.1:8080/v1"
-            setSingleLine(true)
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.GRAY)
-            setText(SecureStore.loadBaseUrl(this@MainActivity, "custom").orEmpty())
-        }
-        val providerNameField = EditText(this).apply {
-            hint = "نام سرویس سفارشی"
-            setSingleLine(true)
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.GRAY)
-            setText(SecureStore.loadProviderName(this@MainActivity))
-        }
-        val keyField = EditText(this).apply {
-            hint = "کلید API سرویس انتخاب‌شده"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setSingleLine(true)
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.GRAY)
-            setText(SecureStore.loadApiKey(this@MainActivity, activeProvider).orEmpty())
-        }
-        val modelField = EditText(this).apply {
-            hint = "شناسه مدل؛ مثال: gpt-5.5 یا openrouter/auto"
-            setSingleLine(true)
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.GRAY)
-            setText(SecureStore.loadModel(this@MainActivity, activeProvider))
-        }
-        providerSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onNothingSelected(parent: AdapterView<*>?) {}
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                val provider = when (position) { 1 -> "agentrouter"; 2 -> "custom"; else -> "openrouter" }
-                keyField.setText(SecureStore.loadApiKey(this@MainActivity, provider).orEmpty())
-                modelField.setText(SecureStore.loadModel(this@MainActivity, provider))
-                protocolSpinner.isEnabled = provider == "agentrouter"
-                baseUrlField.visibility = if (provider == "custom") View.VISIBLE else View.GONE
-                providerNameField.visibility = if (provider == "custom") View.VISIBLE else View.GONE
-            }
-        }
-        protocolSpinner.isEnabled = activeProvider == "agentrouter"
-        baseUrlField.visibility = if (activeProvider == "custom") View.VISIBLE else View.GONE
-        providerNameField.visibility = if (activeProvider == "custom") View.VISIBLE else View.GONE
-        val showKey = CheckBox(this).apply {
-            text = "نمایش کلید API"
-            setTextColor(Color.WHITE)
-            setOnCheckedChangeListener { _, checked ->
-                keyField.inputType = InputType.TYPE_CLASS_TEXT or
-                    if (checked) InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
-                    else InputType.TYPE_TEXT_VARIATION_PASSWORD
-                keyField.setSelection(keyField.text.length)
-            }
-        }
-        val autoSpeak = CheckBox(this).apply {
-            text = "خواندن خودکار پاسخ‌ها"
-            setTextColor(Color.WHITE)
-            isChecked = speakReplies
-            setOnCheckedChangeListener { _, checked -> speakReplies = checked }
-        }
-        panel.addView(label("سرویس‌دهنده", 13, Color.LTGRAY))
-        panel.addView(providerSpinner)
-        panel.addView(providerNameField)
-        panel.addView(baseUrlField)
-        panel.addView(label("قالب API (برای AgentRouter)", 13, Color.LTGRAY))
-        panel.addView(protocolSpinner)
-        panel.addView(label("Base URL برای AgentRouter: OpenAI = https://co.agentrouter.org/v1 | Anthropic = https://co.agentrouter.org", 11, Color.LTGRAY))
-        panel.addView(keyField)
-        panel.addView(showKey)
-        panel.addView(label("شناسه مدل فعال در حساب", 13, Color.LTGRAY))
-        panel.addView(modelField)
-        panel.addView(label("کلیدها با Android Keystore رمزنگاری و فقط روی همین دستگاه نگهداری می‌شوند.", 11, Color.LTGRAY))
-        panel.addView(autoSpeak)
-        val discoverModels = Button(this).apply {
-            text = "دریافت فهرست مدل‌ها و آزمایش اتصال"
-            setOnClickListener {
-                val provider = when (providerSpinner.selectedItemPosition) { 1 -> "agentrouter"; 2 -> "custom"; else -> "openrouter" }
-                val key = keyField.text.toString().trim()
-                val base = if (provider == "custom") baseUrlField.text.toString().trim() else null
-                if (key.isBlank() && provider != "custom") { status.text = "ابتدا کلید API را وارد کن."; return@setOnClickListener }
-                status.text = "در حال بررسی اتصال و دریافت مدل‌ها…"
-                worker.execute {
-                    try {
-                        val models = client.listModels(key, provider, base)
-                        runOnUiThread {
-                            if (models.isEmpty()) status.text = "اتصال برقرار شد، اما مدلی در /models برنگشت."
-                            else {
-                                val selected = modelField.text.toString().trim()
-                                AlertDialog.Builder(this@MainActivity).setTitle("مدل‌های در دسترس")
-                                    .setItems(models.toTypedArray()) { _, which -> modelField.setText(models[which]) }
-                                    .setNegativeButton("بستن", null).show()
-                                status.text = "اتصال موفق؛ ${models.size} مدل پیدا شد. مدل موردنظر را انتخاب کن."
-                            }
-                        }
-                    } catch (e: Exception) { runOnUiThread { status.text = "آزمایش اتصال ناموفق: ${e.message}" } }
-                }
-            }
-        }
-        panel.addView(discoverModels)
-        AlertDialog.Builder(this)
-            .setTitle("تنظیمات WINNER AI")
-            .setView(panel)
-            .setPositiveButton("ذخیره") { _, _ ->
-                val provider = when (providerSpinner.selectedItemPosition) { 1 -> "agentrouter"; 2 -> "custom"; else -> "openrouter" }
-                val protocol = if (provider == "agentrouter" && protocolSpinner.selectedItemPosition == 1) "anthropic" else "openai"
-                val key = keyField.text.toString().trim()
-                val defaultModel = if (provider == "agentrouter") {
-                    if (protocol == "anthropic") "claude-opus-4-8" else "gpt-5.5"
-                } else if (provider == "custom") "local-model" else "openrouter/auto"
-                val model = modelField.text.toString().trim().ifBlank { defaultModel }
-                try {
-                    if (key.isNotBlank()) SecureStore.saveApiKey(this, key, provider)
-                    if (provider == "custom") {
-                        val baseUrl = baseUrlField.text.toString().trim()
-                        require(baseUrl.isNotBlank()) { "Base URL سرویس سفارشی را وارد کن." }
-                        // Validate before persisting; HTTP is restricted to loopback by the client.
-                        java.net.URI(baseUrl).also { uri ->
-                            val host = uri.host?.lowercase() ?: throw IllegalArgumentException("Base URL نامعتبر است.")
-                            require(uri.scheme == "https" || (uri.scheme == "http" && host in setOf("localhost", "127.0.0.1", "::1", "10.0.2.2"))) { "HTTPS لازم است؛ HTTP فقط برای آدرس محلی مجاز است." }
-                        }
-                        SecureStore.saveBaseUrl(this, baseUrl, "custom")
-                        SecureStore.saveProviderName(this, providerNameField.text.toString().trim().ifBlank { "سرویس سفارشی" })
-                    }
-                    SecureStore.saveModel(this, model, provider)
-                    SecureStore.saveProvider(this, provider)
-                    SecureStore.saveProtocol(this, protocol)
-                    activeProvider = provider
-                    activeProtocol = protocol
-                    status.text = "تنظیمات $provider ذخیره شد؛ مدل $model آماده است."
-                } catch (e: Exception) {
-                    status.text = "ذخیره‌سازی ناموفق: ${e.message}"
-                }
-            }
-            .setNeutralButton("حذف کلید این سرویس") { _, _ ->
-                val provider = when (providerSpinner.selectedItemPosition) { 1 -> "agentrouter"; 2 -> "custom"; else -> "openrouter" }
-                SecureStore.clearApiKey(this, provider)
-                keyField.setText("")
-                status.text = "کلید سرویس انتخاب‌شده حذف شد."
-            }
-            .setNegativeButton("بستن", null)
-            .show()
     }
 
     private fun confirmClearHistory() {
@@ -409,18 +300,21 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 42 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) startWakeWord()
+        if (requestCode == 42 && grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) startWakeWord()
         if (requestCode == 41 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) startSpeech()
     }
 
     private fun startWakeWord() {
-        if (android.os.Build.VERSION.SDK_INT < 31 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
-            status.text = "فعال‌سازی صوتی به تشخیص‌گر آفلاین اندروید ۱۲ یا بالاتر نیاز دارد؛ روی این دستگاه در دسترس نیست."
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            status.text = "سرویس تشخیص گفتار آنلاین در دستگاه در دسترس نیست."
             return
         }
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 42)
-            status.text = "مجوز میکروفون را بده و دوباره فعال‌سازی را بزن."
+        val missing = mutableListOf<String>()
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) missing.add(Manifest.permission.RECORD_AUDIO)
+        if (android.os.Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) missing.add(Manifest.permission.POST_NOTIFICATIONS)
+        if (missing.isNotEmpty()) {
+            ActivityCompat.requestPermissions(this, missing.toTypedArray(), 42)
+            status.text = "برای فعال‌سازی شنونده، مجوز میکروفون و اعلان لازم است."
             return
         }
         runCatching {
@@ -431,8 +325,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun stopWakeWord() {
+        voiceSessionActive = false
+        autoSendAfterSpeech = false
         stopService(Intent(this, WakeWordService::class.java))
-        status.text = "شنوندهٔ فعال‌سازی متوقف شد."
+        runCatching { speech?.cancel(); tts?.stop() }
+        status.text = "شنوندهٔ بیدارباش و مکالمهٔ صوتی متوقف شد."
     }
 
     private fun checkRootStatus() {
@@ -459,8 +356,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             return
         }
         speech?.destroy()
-        val onDevice = android.os.Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this)
-        speech = if (onDevice) SpeechRecognizer.createOnDeviceSpeechRecognizer(this) else SpeechRecognizer.createSpeechRecognizer(this)
+        speech = SpeechRecognizer.createSpeechRecognizer(this)
         speech = speech!!.apply {
             setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) { status.text = "گوش می‌دهم…" }
@@ -468,20 +364,24 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 override fun onRmsChanged(rmsdB: Float) {}
                 override fun onBufferReceived(buffer: ByteArray?) {}
                 override fun onEndOfSpeech() { status.text = "در حال تبدیل گفتار…" }
-                override fun onError(error: Int) { status.text = "تشخیص گفتار ناموفق بود؛ کد $error." }
+                override fun onError(error: Int) { autoSendAfterSpeech = false; status.text = "تشخیص گفتار ناموفق بود؛ کد $error." }
                 override fun onResults(results: Bundle?) {
                     val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                     if (!text.isNullOrBlank()) messageInput.setText(text)
-                    status.text = "متن آماده است؛ برای ارسال دکمهٔ ارسال را بزن."
+                    if (autoSendAfterSpeech && !text.isNullOrBlank()) {
+                        autoSendAfterSpeech = false
+                        status.text = "فرمان صوتی دریافت شد؛ در حال ارسال…"
+                        sendMessage()
+                    } else status.text = "متن آماده است؛ برای ارسال دکمهٔ ارسال را بزن."
                 }
                 override fun onPartialResults(partialResults: Bundle?) {}
                 override fun onEvent(eventType: Int, params: Bundle?) {}
             })
         }
-        status.text = if (onDevice) "تشخیص گفتار روی خود گوشی فعال شد…" else "تشخیص گفتار سیستم فعال شد؛ ممکن است به اینترنت نیاز داشته باشد…"
+        status.text = "تشخیص گفتار آنلاین فعال شد؛ صدای ورودی به سرویس تشخیص گفتار سیستم ارسال می‌شود…"
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            if (android.os.Build.VERSION.SDK_INT >= 23) putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fa-IR")
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
         }
@@ -503,6 +403,18 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     override fun onInit(code: Int) {
         ttsReady = code == TextToSpeech.SUCCESS
         if (ttsReady) {
+            tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {}
+                override fun onError(utteranceId: String?) { runOnUiThread { if (voiceSessionActive) status.text = "پخش پاسخ صوتی ناموفق بود." } }
+                override fun onDone(utteranceId: String?) {
+                    runOnUiThread {
+                        if (voiceSessionActive && !busy) {
+                            status.text = "گوش می‌دهم؛ برای پایان مکالمه «توقف میکروفون» را بزن."
+                            startSpeech()
+                        }
+                    }
+                }
+            })
             val result = tts?.setLanguage(Locale("fa", "IR"))
             if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
                 ttsReady = false
@@ -515,7 +427,25 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         if (::status.isInitialized) status.text = text
     }
 
+    private fun handleWakeIntent(source: Intent?) {
+        if (source?.action == "com.winner.ai.WAKE_TRIGGERED") {
+            source.action = null
+            stopService(Intent(this, WakeWordService::class.java))
+            voiceSessionActive = true
+            autoSendAfterSpeech = true
+            status.text = "عبارت بیدارباش تشخیص داده شد؛ فرمانت را بگو."
+            window.decorView.post { startSpeech() }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleWakeIntent(intent)
+    }
+
     override fun onDestroy() {
+        voiceSessionActive = false
         speech?.destroy()
         tts?.stop()
         tts?.shutdown()

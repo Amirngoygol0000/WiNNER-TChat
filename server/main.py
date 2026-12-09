@@ -236,7 +236,18 @@ def health() -> dict:
 def app_config() -> dict:
     with admin_db() as conn:
         rows = {row["setting_key"]: row["setting_value"] for row in conn.execute("SELECT setting_key,setting_value FROM admin_settings WHERE setting_key IN ('announcement','maintenance_mode','public_registration')").fetchall()}
-    return {"announcement": rows.get("announcement", ""), "maintenance_mode": rows.get("maintenance_mode", "false") == "true", "registration_open": rows.get("public_registration", "true") == "true"}
+    try:
+        provider = active_ai_provider()
+    except Exception:
+        provider = None
+    return {
+        "announcement": rows.get("announcement", ""),
+        "maintenance_mode": rows.get("maintenance_mode", "false") == "true",
+        "registration_open": rows.get("public_registration", "true") == "true",
+        "ai_enabled": bool(provider) or bool(os.getenv("OPENROUTER_API_KEY", "").strip()),
+        "provider": provider.get("display_name", "") if provider else ("OpenRouter" if os.getenv("OPENROUTER_API_KEY", "").strip() else ""),
+        "model": provider.get("model", "") if provider else os.getenv("OPENROUTER_MODEL", "openrouter/free"),
+    }
 
 
 @app.post("/v1/ai/chat")
