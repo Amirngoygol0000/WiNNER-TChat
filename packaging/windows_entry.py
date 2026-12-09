@@ -49,13 +49,13 @@ def write_first_run_config(folder: Path) -> None:
     }
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "data").mkdir(parents=True, exist_ok=True)
-    config.write_text("\n".join(f'{key}="{value}"' for key, value in values.items()) + "\n", encoding="utf-8")
+    config.write_text("\n".join(f'{key}=\"{value}\"' for key, value in values.items()) + "\n", encoding="utf-8")
     try:
         os.chmod(config, 0o600)
     except OSError:
         pass
     load_dotenv(config, override=True)
-    print("\nConfiguration saved to winner.env. Keep this file private and make backups of the data folder.")
+    print("\nConfiguration saved to winner.env. Keep this file private and back up the data folder.")
 
 
 def main() -> None:
@@ -68,9 +68,12 @@ def main() -> None:
     print("Admin panel: http://127.0.0.1:8000/admin")
     print("Health check: http://127.0.0.1:8000/health")
     print("This build listens on localhost only. Internet access requires a separately configured HTTPS tunnel.")
+
     import uvicorn
+    from server.main import app
+
     uvicorn.run(
-        "server.main:app",
+        app,
         host="127.0.0.1",
         port=8000,
         proxy_headers=True,
