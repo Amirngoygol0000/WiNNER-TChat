@@ -38,6 +38,8 @@ def test_admin_panel_login_is_owner_only_and_csrf_protected():
     settings = client.get("/v1/admin-panel/settings").json()["settings"]
     assert settings["maintenance_mode"] == "true"
     assert settings["daily_ai_limit"] == "30"
+    reset = client.put("/v1/admin-panel/settings", headers={"X-CSRF-Token": csrf}, json={"settings": {"maintenance_mode": "false"}})
+    assert reset.status_code == 200
 
 
 def test_provider_api_key_is_never_returned_and_is_encrypted():
