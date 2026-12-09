@@ -47,13 +47,21 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Build debug APK
-        run: gradle -p WINNER-AI assembleDebug --no-daemon --stacktrace
+      - name: Compile debug and release variants
+        run: gradle -p WINNER-AI assembleDebug assembleRelease --no-daemon --stacktrace
 
-      - name: Upload WINNER AI APK
+      - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
           name: WINNER-AI-debug-apk
           path: WINNER-AI/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload unsigned release APK for validation only
+        uses: actions/upload-artifact@v4
+        with:
+          name: WINNER-AI-unsigned-release-apk
+          path: WINNER-AI/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 14

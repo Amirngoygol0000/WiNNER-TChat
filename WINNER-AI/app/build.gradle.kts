@@ -15,6 +15,14 @@ android {
         versionName = "0.8.0"
     }
 
+    buildTypes {
+        getByName("release") {
+            // CI compiles the production variant without embedding signing credentials.
+            // A store-ready APK/AAB must be signed with a private release keystore.
+            isMinifyEnabled = false
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
