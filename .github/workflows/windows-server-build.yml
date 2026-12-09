@@ -31,7 +31,7 @@ jobs:
         run: python -m pytest -q
       - name: Build standalone executable
         shell: pwsh
-        run: pyinstaller --noconfirm --clean --onefile --console --name WINNER-AI-SERVER --add-data "server/static/admin;server/static/admin" --collect-all uvicorn --collect-all livekit --collect-all nacl --collect-all argon2 --collect-all pydantic --hidden-import uvicorn.logging --hidden-import uvicorn.loops.auto --hidden-import uvicorn.protocols.http.auto --hidden-import uvicorn.protocols.websockets.auto --hidden-import uvicorn.lifespan.on packaging/windows_entry.py
+        run: pyinstaller --noconfirm --clean --onefile --console --name WINNER-AI-SERVER --add-data "server/static/admin;server/static/admin" --collect-all uvicorn --collect-all livekit --collect-all nacl --collect-all argon2 --collect-all pydantic --hidden-import server.main --hidden-import server.admin_panel --hidden-import uvicorn.logging --hidden-import uvicorn.loops.auto --hidden-import uvicorn.protocols.http.auto --hidden-import uvicorn.protocols.websockets.auto --hidden-import uvicorn.lifespan.on packaging/windows_entry.py
       - name: Verify executable
         shell: pwsh
         run: if (!(Test-Path "dist/WINNER-AI-SERVER.exe")) { throw "Executable was not produced" }
