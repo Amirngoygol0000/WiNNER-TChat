@@ -471,7 +471,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             return
         }
         speech?.destroy()
-        speech = if (android.os.Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
+        speech = if (android.os.Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this@MainActivity)) {
             SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
         } else SpeechRecognizer.createSpeechRecognizer(this)
         speech = speech!!.apply {
@@ -501,7 +501,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         status.text = "تشخیص گفتار سیستم فعال شد؛ در صورت پشتیبانی، پردازش روی دستگاه انجام می‌شود…"
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, android.os.Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this))
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, android.os.Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this@MainActivity))
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fa-IR")
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
         }
@@ -550,7 +550,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 voicePanel?.setStatus("صدای "+selected.locale.displayName+" فعال شد.")
             }.onFailure { status.text="انتخاب صدا ناموفق بود: "+it.message }
         } else builder.setMessage("موتور فعلی صدای قابل انتخابی گزارش نکرده است؛ از تنظیمات اندروید یک موتور گفتار نصب کن.")
-        builder.setNeutralButton("تنظیمات موتورهای گفتار") { _,_ -> runCatching { startActivity(Intent(android.speech.tts.TextToSpeech.Engine.ACTION_TTS_SETTINGS)) } }
+        builder.setNeutralButton("تنظیمات موتورهای گفتار") { _,_ -> runCatching { startActivity(Intent("com.android.settings.TTS_SETTINGS")) } }
         builder.setPositiveButton("نصب داده‌های صوتی") { _,_ -> runCatching { startActivity(Intent(android.speech.tts.TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)) } }
         builder.setNegativeButton("بستن",null).show()
     }
