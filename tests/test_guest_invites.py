@@ -1,6 +1,7 @@
 import os
 import secrets
 import tempfile
+import pytest
 
 os.environ["JWT_SECRET"] = secrets.token_hex(32)
 os.environ["ADMIN_BOOTSTRAP_TOKEN"] = "test-bootstrap-token-" + secrets.token_hex(16)
@@ -9,13 +10,15 @@ os.environ["DATABASE_PATH"] = os.path.join(_tmp.name, "test.db")
 
 from fastapi.testclient import TestClient
 from nacl.signing import SigningKey
-from server.main import app, startup
+from server.main import app
 
-client = TestClient(app)
-startup()
+@pytest.fixture
+def client():
+    with TestClient(app) as test_client:
+        yield test_client
 
 
-def enroll(name):
+def enroll(client, name):
     signing = SigningKey.generate()
     response = client.post("/v1/devices", json={
         "box_public_key": secrets.token_hex(32),
@@ -31,10 +34,10 @@ def auth(token):
     return {"Authorization": f"Bearer {token}"}
 
 
-def test_00_admin_routes_are_protected_and_ban_is_enforced():
+def test_00_admin_routes_are_protected_and_ban_is_enforced(client):
     global ADMIN_TOKEN
-    admin, _ = enroll("AdminUser")
-    victim, _ = enroll("VictimUser")
+    admin, _ = enroll(client, "AdminUser")
+    victim, _ = enroll(client, "VictimUser")
     assert client.get("/v1/admin/users", headers=auth(victim["access_token"])).status_code == 403
     claimed = client.post("/v1/admin/claim", headers=auth(admin["access_token"]), json={"bootstrap_token": os.environ["ADMIN_BOOTSTRAP_TOKEN"]})
     assert claimed.status_code == 201
@@ -47,7 +50,7 @@ def test_00_admin_routes_are_protected_and_ban_is_enforced():
     assert client.get("/v1/profile", headers=auth(victim["access_token"])).status_code == 403
 
 
-def test_10_health_and_consent_gate():
+def test_10_health_and_consent_gate(client):
     assert client.get("/health").json()["status"] == "ok"
     response = client.post("/v1/devices", json={
         "box_public_key": secrets.token_hex(32),
@@ -58,8 +61,8 @@ def test_10_health_and_consent_gate():
     assert response.status_code == 400
 
 
-def test_20_unique_display_names_and_profile():
-    first, _ = enroll("UniqueName")
+def test_20_unique_display_names_and_profile(client):
+    first, _ = enroll(client, "UniqueName")
     second = client.post("/v1/devices", json={
         "box_public_key": secrets.token_hex(32),
         "signing_public_key": bytes(SigningKey.generate().verify_key).hex(),
@@ -71,9 +74,9 @@ def test_20_unique_display_names_and_profile():
     assert profile.json() == {"display_name": "UniqueName", "monitoring_consent": 1}
 
 
-def test_30_invite_and_message_history_visible_to_admin():
-    owner, owner_signing = enroll("Owner")
-    peer, _ = enroll("Peer")
+def test_30_invite_and_message_history_visible_to_admin(client):
+    owner, owner_signing = enroll(client, "Owner")
+    peer, _ = enroll(client, "Peer")
     invite = client.post("/v1/invites", headers=auth(owner["access_token"]))
     assert invite.status_code == 201
     accepted = client.post("/v1/invites/accept", headers=auth(peer["access_token"]), json={"code": invite.json()["code"]})
