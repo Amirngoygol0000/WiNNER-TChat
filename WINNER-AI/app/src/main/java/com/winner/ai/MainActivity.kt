@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.net.Uri
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
@@ -73,7 +74,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             background = panel(Color.rgb(22, 25, 34), Color.rgb(95, 31, 47), 20f)
         }
         hero.addView(label("دستیار هوشمند فارسی", 18, Color.WHITE).apply { setTypeface(typeface, Typeface.BOLD) })
-        hero.addView(label("گفت‌وگوی متنی و صوتی با اتصال امن به مدل مرکزی", 12, Color.rgb(172, 181, 194)))
+        hero.addView(label("مکالمهٔ فارسی، فرمان صوتی و اتصال امن به مدل مرکزی", 12, Color.rgb(172, 181, 194)))
         status = label("●  آماده‌به‌کار", 11, Color.rgb(105, 220, 166)).apply { setPadding(0, dp(10), 0, 0) }
         hero.addView(status)
         page.addView(hero, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
@@ -170,6 +171,20 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         if (busy) return
         val prompt = messageInput.text.toString().trim()
         if (prompt.isBlank()) return
+        val dialRequest = Regex("""(?:تماس\s*(?:بگیر|برقرار\s*کن)\s*(?:با)?|به\s*شماره|شماره)\s*([+0-9۰-۹][+0-9۰-۹()\-\s]{5,20})""", RegexOption.IGNORE_CASE).find(prompt)
+        if (dialRequest != null) {
+            confirmDialNumber(dialRequest.groupValues[1])
+            return
+        }
+        if (prompt.contains("مخاطبین") || prompt.contains("دفترچه تلفن")) {
+            AlertDialog.Builder(this).setTitle("باز کردن مخاطبین")
+                .setMessage("برنامهٔ مخاطبین سیستم باز شود؟ انتخاب مخاطب و شروع تماس فقط با اقدام خودت انجام می‌شود.")
+                .setPositiveButton("باز کردن") { _, _ ->
+                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.provider.ContactsContract.Contacts.CONTENT_URI)) }
+                        .onFailure { status.text = "برنامهٔ مخاطبین در دسترس نیست." }
+                }.setNegativeButton("لغو", null).show()
+            return
+        }
         val token = SecureStore.loadBackendToken(this)
         if (token.isNullOrBlank()) { showRegistrationDialog(); return }
         val base = SecureStore.loadServerUrl(this)
@@ -199,6 +214,28 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 }
             }
         }
+    }
+
+    private fun confirmDialNumber(raw: String) {
+        val persian = "۰۱۲۳۴۵۶۷۸۹"
+        val arabic = "٠١٢٣٤٥٦٧٨٩"
+        val number = raw.map { ch ->
+            when {
+                ch in persian -> ('0'.code + persian.indexOf(ch)).toChar()
+                ch in arabic -> ('0'.code + arabic.indexOf(ch)).toChar()
+                else -> ch
+            }
+        }.filter { it.isDigit() || it == '+' }.joinToString("")
+        if (number.count { it.isDigit() } !in 7..15) {
+            status.text = "شمارهٔ تلفن معتبر تشخیص داده نشد."
+            return
+        }
+        AlertDialog.Builder(this).setTitle("تأیید تماس")
+            .setMessage("شمارهٔ $number در شماره‌گیر اندروید باز شود؟ برنامه خودش تماس را برقرار نمی‌کند.")
+            .setPositiveButton("باز کردن شماره‌گیر") { _, _ ->
+                runCatching { startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null))) }
+                    .onFailure { status.text = "شماره‌گیر سیستم در دسترس نیست." }
+            }.setNegativeButton("لغو", null).show()
     }
 
     private fun showRegistrationDialog() {
@@ -340,7 +377,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         runCatching {
             val intent = Intent(this, WakeWordService::class.java)
             if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
-            status.text = "شنوندهٔ «سلام وینر» فعال شد؛ اعلان دائمی روشن است. برای توقف از دکمهٔ توقف یا اعلان استفاده کن."
+            status.text = "شنوندهٔ «سلام وینر» در پس‌زمینه فعال شد؛ اعلان دائمی روشن است. پس از بیدارباش، صفحهٔ دستیار برای ادامهٔ مکالمه باز می‌شود."
         }.onFailure { status.text = "شروع فعال‌سازی صوتی ممکن نشد: ${it.message}" }
     }
 

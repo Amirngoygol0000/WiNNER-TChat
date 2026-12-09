@@ -53,7 +53,7 @@ class MainActivity : AppCompatActivity() {
         val user = field("نام کاربری مدیر"); val pass = field("رمز عبور مدیر", true); page.addView(user); page.addView(pass)
         page.addView(primaryButton("ورود امن  →") {
             val u = user.text.toString().trim(); val p = pass.text.toString()
-            if (u.isBlank() || p.isBlank()) { toast("نام کاربری و رمز را وارد کن"); return@button }
+            if (u.isBlank() || p.isBlank()) { toast("نام کاربری و رمز را وارد کن"); return@primaryButton }
             async { val result = request("POST", "/v1/admin-panel/login", JSONObject().put("username", u).put("password", p)); csrf = result.optString("csrf_token"); runOnUiThread { pass.text.clear(); showDashboard() } }
         })
         page.addView(label("ابتدا سرور محلی را در Termux اجرا کن. این برنامه فقط به 127.0.0.1 متصل می‌شود.", 12, MUTED)); setContentView(scroll(page))
