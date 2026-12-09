@@ -101,7 +101,7 @@ class ProviderBody(BaseModel):
     display_name: str = Field(min_length=1, max_length=80)
     base_url: str = Field(min_length=8, max_length=300)
     protocol: str = Field(default="openai", pattern=r"^(openai|anthropic)$")
-    model: str = Field(min_length=1, max_length=180)
+    model: str = Field(default="", max_length=180)
     api_key: str = Field(default="", max_length=2000)
     enabled: bool = True
     is_default: bool = False
