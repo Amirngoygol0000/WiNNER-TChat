@@ -68,3 +68,21 @@ def test_localhost_provider_can_use_no_api_key(client):
     assert response.status_code == 200, response.text
     from server.admin_panel import active_ai_provider
     assert active_ai_provider()["api_key"] == ""
+
+
+def test_public_app_config_exposes_model_metadata_but_never_api_key(client):
+    login = client.post("/v1/admin-panel/login", json={"username": "owner-test", "password": "Very-Strong-Test-Password-123!"})
+    csrf = login.json()["csrf_token"]
+    saved = client.post("/v1/admin-panel/providers", headers={"X-CSRF-Token": csrf}, json={
+        "provider_id": "public-config", "display_name": "Central AI", "base_url": "https://example.com/v1",
+        "protocol": "openai", "model": "central-model", "api_key": "config-secret-never-expose", "enabled": True, "is_default": True,
+    })
+    assert saved.status_code == 200, saved.text
+    config = client.get("/v1/app-config")
+    assert config.status_code == 200
+    data = config.json()
+    assert data["ai_enabled"] is True
+    assert data["provider"] == "Central AI"
+    assert data["model"] == "central-model"
+    assert "config-secret-never-expose" not in config.text
+    assert "api_key" not in data
