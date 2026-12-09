@@ -1,0 +1,46 @@
+name: Build WINNER AI Admin APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "WINNER-AI-ADMIN/**"
+      - ".github/workflows/winner-ai-admin-build.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "WINNER-AI-ADMIN/**"
+      - ".github/workflows/winner-ai-admin-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: winner-ai-admin-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v4
+      - name: Install Android SDK packages
+        run: yes | sdkmanager --licenses >/dev/null
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Build debug APK
+        run: gradle -p WINNER-AI-ADMIN assembleDebug --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WINNER-AI-Admin-debug-apk
+          path: WINNER-AI-ADMIN/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
