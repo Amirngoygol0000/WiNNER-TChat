@@ -7,6 +7,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.KeyPairGenerator
+import java.security.spec.NamedParameterSpec
 import java.util.concurrent.TimeUnit
 
 internal class BackendClient {
@@ -27,7 +28,9 @@ internal class BackendClient {
 
     fun register(baseUrl: String, displayName: String): Pair<String, String> {
         fun rawPublicKey(algorithm: String): String {
-            val keyPair = KeyPairGenerator.getInstance(algorithm).generateKeyPair()
+            val generator = KeyPairGenerator.getInstance(algorithm)
+            generator.initialize(NamedParameterSpec(algorithm))
+            val keyPair = generator.generateKeyPair()
             val encoded = keyPair.public.encoded
             require(encoded.size >= 32) { "ساخت کلید دستگاه ناموفق بود." }
             return encoded.copyOfRange(encoded.size - 32, encoded.size).joinToString("") { "%02x".format(it) }
