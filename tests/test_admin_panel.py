@@ -2,6 +2,7 @@ import os
 import secrets
 import tempfile
 from pathlib import Path
+import pytest
 
 from argon2 import PasswordHasher
 
@@ -15,15 +16,15 @@ os.environ["AI_CONFIG_ENCRYPTION_KEY"] = secrets.token_hex(32)
 os.environ["ADMIN_BOOTSTRAP_TOKEN"] = "test-bootstrap-token-" + secrets.token_hex(16)
 
 from fastapi.testclient import TestClient
-from server.main import app, startup
-from server.admin_panel import init_tables
-startup()
-init_tables()
+from server.main import app
 
-client = TestClient(app)
+@pytest.fixture
+def client():
+    with TestClient(app) as test_client:
+        yield test_client
 
 
-def test_admin_panel_login_is_owner_only_and_csrf_protected():
+def test_admin_panel_login_is_owner_only_and_csrf_protected(client):
     assert client.get("/v1/admin-panel/me").status_code == 401
     bad = client.post("/v1/admin-panel/login", json={"username": "other", "password": "Very-Strong-Test-Password-123!"})
     assert bad.status_code == 401
@@ -42,7 +43,7 @@ def test_admin_panel_login_is_owner_only_and_csrf_protected():
     assert reset.status_code == 200
 
 
-def test_provider_api_key_is_never_returned_and_is_encrypted():
+def test_provider_api_key_is_never_returned_and_is_encrypted(client):
     login = client.post("/v1/admin-panel/login", json={"username": "owner-test", "password": "Very-Strong-Test-Password-123!"})
     csrf = login.json()["csrf_token"]
     response = client.post("/v1/admin-panel/providers", headers={"X-CSRF-Token": csrf}, json={
@@ -57,7 +58,7 @@ def test_provider_api_key_is_never_returned_and_is_encrypted():
     assert active_ai_provider()["api_key"] == "never-return-this-secret"
 
 
-def test_localhost_provider_can_use_no_api_key():
+def test_localhost_provider_can_use_no_api_key(client):
     login = client.post("/v1/admin-panel/login", json={"username": "owner-test", "password": "Very-Strong-Test-Password-123!"})
     csrf = login.json()["csrf_token"]
     response = client.post("/v1/admin-panel/providers", headers={"X-CSRF-Token": csrf}, json={
