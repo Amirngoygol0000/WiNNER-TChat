@@ -22,7 +22,7 @@ values = {
     "ADMIN_PANEL_COOKIE_SECURE": "false",
 }
 path = root / ".winner-admin.env"
-path.write_text("".join(f"{k}='{v}'\\n" for k, v in values.items()), encoding="utf-8")
+path.write_text("".join(f"{k}='{v}'\n" for k, v in values.items()), encoding="utf-8")
 try:
     path.chmod(0o600)
 except OSError:
