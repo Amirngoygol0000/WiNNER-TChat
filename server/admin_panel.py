@@ -84,6 +84,14 @@ def init_tables() -> None:
         );
         CREATE INDEX IF NOT EXISTS idx_ai_usage_web_time ON ai_usage_web(created_at);
         """)
+        # Fresh installations start with the verified anonymous OVHcloud model.
+        count = conn.execute("SELECT COUNT(*) FROM ai_providers").fetchone()[0]
+        if count == 0:
+            now = int(time.time())
+            conn.execute(
+                "INSERT INTO ai_providers(provider_id,display_name,base_url,protocol,model,api_key_cipher,enabled,is_default,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                ("ovhcloud-public", "OVHcloud Anonymous AI", "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1", "openai", "Meta-Llama-3_3-70B-Instruct", b"", 1, 1, now, now),
+            )
 
 
 @router.on_event("startup")

@@ -135,3 +135,13 @@ def test_app_config_uses_public_gateway_when_no_provider_or_private_key(client, 
     assert config["ai_enabled"] is True
     assert config["provider"] == "OVHcloud Anonymous AI"
     assert config["model"] == "Meta-Llama-3_3-70B-Instruct"
+
+
+def test_fresh_install_seeds_ovhcloud_as_default_provider(client):
+    from server.admin_panel import active_ai_provider
+    active = active_ai_provider()
+    assert active is not None
+    assert active["provider_id"] == "ovhcloud-public"
+    assert active["base_url"] == "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1"
+    assert active["model"] == "Meta-Llama-3_3-70B-Instruct"
+    assert active["api_key"] == ""
