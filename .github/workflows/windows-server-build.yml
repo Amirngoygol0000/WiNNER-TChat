@@ -33,6 +33,8 @@ jobs:
         run: python -m pytest -q
 
       - name: Verify backend package before freezing
+        env:
+          JWT_SECRET: ci-only-secret-not-for-production-0123456789abcdef
         run: |
           python -c "import server.main; print('server.main import OK')"
 
