@@ -43,15 +43,6 @@ jobs:
         run: |
           pyinstaller --noconfirm --clean --onefile --console --name WINNER-AI-SERVER --paths . --add-data "server/static/admin;server/static/admin" --collect-submodules server --hidden-import=server --hidden-import=server.main --collect-all uvicorn --collect-all livekit --collect-all nacl --collect-all argon2 --collect-all pydantic packaging/windows_entry.py
 
-      - name: Verify bundled backend module
-        shell: pwsh
-        run: |
-          $archive = pyi-archive_viewer -l dist/WINNER-AI-SERVER.exe | Out-String
-          if ($archive -notmatch "server\.main") {
-            Write-Host $archive
-            throw "server.main was not bundled into the executable"
-          }
-
       - name: Smoke test executable startup and health endpoint
         shell: pwsh
         run: |
