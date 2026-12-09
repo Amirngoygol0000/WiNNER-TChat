@@ -69,7 +69,7 @@ class MainActivity : AppCompatActivity() {
         val o = request("GET", "/v1/admin-panel/overview")
         runOnUiThread { val page = page(); page.addView(label("نمای کلی سرویس", 23, RED, true)); page.addView(label("کاربران: ${o.optInt("users")}\nمسدودشده: ${o.optInt("banned_users")}\nاتاق‌ها: ${o.optInt("rooms")}\nپیام‌ها: ${o.optInt("messages")}\nارائه‌دهنده‌های فعال: ${o.optInt("providers")}\nدرخواست‌های AI در ۲۴ ساعت: ${o.optInt("ai_requests_24h")}", 17, WHITE)); page.addView(button("بازگشت به داشبورد") { showDashboard() }); setContentView(scroll(page)) }
     }
-    private fun loadProviders() = async {
+    private fun loadProviders() { async {
         val arr = request("GET", "/v1/admin-panel/providers").optJSONArray("providers") ?: JSONArray()
         runOnUiThread {
             val page = page(); page.addView(label("ارائه‌دهنده‌ها و مدل‌ها", 23, RED, true)); page.addView(button("افزودن API جدید") { editProvider(null) })
@@ -93,7 +93,7 @@ class MainActivity : AppCompatActivity() {
             }
             page.addView(button("بازگشت") { showDashboard() }); setContentView(scroll(page))
         }
-    }
+    } }
     private fun editProvider(old: JSONObject?) {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 8, 20, 8) }
         fun add(hint: String, value: String = "", secret: Boolean = false): EditText { val e = EditText(this).apply { this.hint = hint; setText(value); setTextColor(WHITE); setHintTextColor(MUTED); if (secret) inputType = 129 }; box.addView(e); return e }
@@ -124,14 +124,14 @@ class MainActivity : AppCompatActivity() {
             }.show()
         }
     }
-    private fun loadUsers() = async {
+    private fun loadUsers() { async {
         val users = request("GET", "/v1/admin-panel/users").optJSONArray("users") ?: JSONArray()
         runOnUiThread {
             val page = page(); page.addView(label("کاربران", 23, RED, true))
             for (i in 0 until users.length()) { val u = users.getJSONObject(i); val id = u.optString("device_id"); val banned = !u.isNull("banned_at"); page.addView(label("${u.optString("display_name")}\n$id\n${if (banned) "مسدود" else "فعال"}", 13, WHITE)); page.addView(button(if (banned) "رفع مسدودی" else "مسدود کردن") { async { if (banned) request("POST", "/v1/admin-panel/users/$id/unban", JSONObject()) else request("POST", "/v1/admin-panel/users/$id/ban", JSONObject().put("reason", "Blocked by owner")); loadUsers() } }) }
             page.addView(button("بازگشت") { showDashboard() }); setContentView(scroll(page))
         }
-    }
+    } }
     private fun loadAudit() = async {
         val events = request("GET", "/v1/admin-panel/audit").optJSONArray("events") ?: JSONArray()
         runOnUiThread { val page = page(); page.addView(label("گزارش فعالیت", 23, RED, true)); for (i in 0 until events.length()) { val e = events.getJSONObject(i); page.addView(label("${e.optString("action")} • ${e.optString("target")}\n${e.optString("created_at")}", 13, WHITE)) }; page.addView(button("بازگشت") { showDashboard() }); setContentView(scroll(page)) }
