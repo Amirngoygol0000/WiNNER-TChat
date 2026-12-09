@@ -1,12 +1,13 @@
 from getpass import getpass
 from pathlib import Path
 import secrets
+import re
 from argon2 import PasswordHasher
 
 root = Path(__file__).resolve().parent.parent
 username = input("Admin username [winner-admin]: ").strip() or "winner-admin"
-if not username or len(username) > 80 or any(c.isspace() for c in username):
-    raise SystemExit("Username must be 1-80 characters without spaces")
+if not re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", username):
+    raise SystemExit("Use only letters, numbers, dot, underscore and hyphen in the username")
 password = getpass("Choose admin password (at least 14 characters): ")
 confirm = getpass("Confirm password: ")
 if password != confirm or len(password) < 14:
@@ -21,7 +22,7 @@ values = {
     "ADMIN_PANEL_COOKIE_SECURE": "false",
 }
 path = root / ".winner-admin.env"
-path.write_text("".join(f'{k}="{v}"\\n' for k, v in values.items()), encoding="utf-8")
+path.write_text("".join(f"{k}='{v}'\\n" for k, v in values.items()), encoding="utf-8")
 try:
     path.chmod(0o600)
 except OSError:
