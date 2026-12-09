@@ -1,0 +1,48 @@
+name: Verify Cloudflare API Token
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify token using Cloudflare Bearer authentication
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${CLOUDFLARE_API_TOKEN:-}" ]]; then
+            echo "Missing GitHub Actions secret: CLOUDFLARE_API_TOKEN"
+            exit 1
+          fi
+          verify_json="$(curl --silent --show-error --fail-with-body \
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            -H "Content-Type: application/json" \
+            https://api.cloudflare.com/client/v4/user/tokens/verify)"
+          echo "$verify_json" | jq -e '.success == true and .result.status == "active"' >/dev/null
+          echo "Cloudflare API Token is valid and active."
+          if [[ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]]; then
+            echo "Set the repository Actions variable CLOUDFLARE_ACCOUNT_ID to also test Workers and D1 access."
+            exit 0
+          fi
+          workers_json="$(curl --silent --show-error --fail-with-body \
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            -H "Content-Type: application/json" \
+            "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/workers/scripts")"
+          echo "$workers_json" | jq -e '.success == true' >/dev/null
+          workers_count="$(echo "$workers_json" | jq '.result | length')"
+          echo "Workers API access OK (${workers_count} script(s) visible)."
+          d1_json="$(curl --silent --show-error --fail-with-body \
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            -H "Content-Type: application/json" \
+            "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/d1/database?per_page=100")"
+          echo "$d1_json" | jq -e '.success == true' >/dev/null
+          d1_count="$(echo "$d1_json" | jq '.result | length')"
+          echo "D1 API access OK (${d1_count} database(s) visible)."
