@@ -189,10 +189,13 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             try {
                 val answer = backend.chat(base, token, snapshot)
                 runOnUiThread {
-                    appendMessage(ChatMessage("assistant", answer.reply))
+                    val action = DeviceAction.fromReply(answer.reply)
+                    val visibleReply = DeviceAction.cleanReply(answer.reply).ifBlank { "می‌توانم این کار را با اجازهٔ تو انجام بدهم." }
+                    appendMessage(ChatMessage("assistant", visibleReply))
                     status.text = "پاسخ از ${answer.provider.ifBlank { "مدل مرکزی" }} • ${answer.model}"
                     setBusy(false)
-                    if (speakReplies && ttsReady) speak(answer.reply)
+                    if (speakReplies && ttsReady) speak(visibleReply)
+                    if (action != null) confirmDeviceAction(action)
                 }
             } catch (e: Exception) {
                 runOnUiThread {
@@ -241,6 +244,29 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 } catch (e: Exception) { status.text = "نشانی نامعتبر: ${e.message}" }
             }.setNeutralButton("ثبت دستگاه / موافقت با پردازش") { _, _ -> showRegistrationDialog() }
             .setNegativeButton("قطع اتصال") { _, _ -> SecureStore.clearBackendSession(this); status.text = "نشست سرور پاک شد." }.show()
+    }
+
+    private fun confirmDeviceAction(action: DeviceAction) {
+        AlertDialog.Builder(this).setTitle(action.title).setMessage(action.confirmation + "\n\nاین اقدام فقط پس از تأیید تو اجرا می‌شود.")
+            .setPositiveButton("تأیید و اجرا") { _, _ ->
+                when (action) {
+                    DeviceAction.OPEN_WIFI_SETTINGS -> startActivity(Intent(android.provider.Settings.ACTION_WIFI_SETTINGS))
+                    DeviceAction.OPEN_BLUETOOTH_SETTINGS -> startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS))
+                    DeviceAction.OPEN_DISPLAY_SETTINGS -> startActivity(Intent(android.provider.Settings.ACTION_DISPLAY_SETTINGS))
+                    else -> {
+                        status.text = "در حال اجرای اقدام مجاز…"
+                        worker.execute {
+                            val result = runCatching { when (action) {
+                                DeviceAction.READ_DEVICE_INFO -> RootControl.deviceSummary()
+                                DeviceAction.ANIMATIONS_HALF -> RootControl.setAnimations(true)
+                                DeviceAction.ANIMATIONS_NORMAL -> RootControl.setAnimations(false)
+                                else -> "اقدام پشتیبانی نمی‌شود."
+                            } }.fold({ it }, { "عملیات انجام نشد: ${it.message}" })
+                            runOnUiThread { status.text = result }
+                        }
+                    }
+                }
+            }.setNegativeButton("لغو", null).show()
     }
 
     private fun showRootControls() {

@@ -264,6 +264,7 @@ async def ai_chat(body: AIChatRequest, device_id: str = Depends(current_device))
         token_row = conn.execute("SELECT setting_value FROM admin_settings WHERE setting_key='max_output_tokens'").fetchone()
     if prompt_row and prompt_row[0].strip():
         system_prompt = prompt_row[0]
+    system_prompt += "\n\nDevice action safety contract: You may suggest only these exact client-validated markers, and only when the user explicitly asks for the action: [[WINNER_ACTION:OPEN_WIFI_SETTINGS]], [[WINNER_ACTION:OPEN_BLUETOOTH_SETTINGS]], [[WINNER_ACTION:OPEN_DISPLAY_SETTINGS]], [[WINNER_ACTION:READ_DEVICE_INFO]], [[WINNER_ACTION:ANIMATIONS_HALF]], [[WINNER_ACTION:ANIMATIONS_NORMAL]]. Never suggest shell commands, arbitrary code, file access, messages, calls, purchases, or security changes. Explain the action in Persian before adding exactly one marker. The Android app independently validates the marker and always asks the user for confirmation; never claim an action has already run."
     max_output_tokens = max(64, min(8192, int(token_row[0]) if token_row else 900))
     messages = [{"role": "system", "content": system_prompt}]
     messages.extend({"role": item.role, "content": item.content.strip()} for item in body.messages)
