@@ -53,67 +53,124 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun buildUi() {
-        val page = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(14), dp(18), dp(12))
-            setBackgroundColor(Color.rgb(8, 10, 15))
+        val bg = Color.rgb(7, 9, 15)
+        val surface = Color.rgb(17, 21, 31)
+        val muted = Color.rgb(143, 154, 174)
+        val accent = Color.rgb(239, 52, 83)
+        fun space(h: Int) = View(this).apply { layoutParams = LinearLayout.LayoutParams(1, dp(h)) }
+        fun heading(text: String, size: Int = 15) = label(text, size, Color.WHITE).apply { setTypeface(typeface, Typeface.BOLD) }
+        fun glass(color: Int = surface, radius: Float = 22f) = panel(color, Color.rgb(48, 57, 75), radius).also { }
+        fun chip(text: String, color: Int = muted) = TextView(this).apply {
+            this.text = text; textSize = 10f; setTextColor(color); gravity = Gravity.CENTER
+            setPadding(dp(10), dp(7), dp(10), dp(7)); background = rounded(Color.rgb(27, 33, 46), 30f)
         }
-        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(4), 0, dp(12)) }
+        fun row() = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        fun feature(title: String, subtitle: String, symbol: String, enabled: Boolean, action: () -> Unit): View {
+            val box = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(8), dp(10), dp(8), dp(10))
+                background = glass(Color.rgb(18, 23, 34), 17f); elevation = dp(5).toFloat(); isClickable = true; isFocusable = true
+                setOnClickListener { action() }
+            }
+            box.addView(label(symbol, 21, if (enabled) accent else Color.rgb(111, 124, 145)).apply { gravity = Gravity.CENTER })
+            box.addView(label(title, 11, Color.WHITE).apply { gravity = Gravity.CENTER; setTypeface(typeface, Typeface.BOLD); setPadding(0, dp(4), 0, 0) })
+            box.addView(label(subtitle, 9, muted).apply { gravity = Gravity.CENTER; setPadding(0, dp(3), 0, 0) })
+            return box
+        }
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(10), dp(16), dp(10)); setBackgroundColor(bg)
+        }
+        val header = row().apply { setPadding(0, dp(3), 0, dp(12)) }
         val mark = ImageView(this).apply { setImageResource(com.winner.ai.R.drawable.ic_launcher); scaleType = ImageView.ScaleType.CENTER_CROP }
-        header.addView(mark, LinearLayout.LayoutParams(dp(46), dp(46)))
-        val brandBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(11), 0, 0, 0) }
-        brandBox.addView(label("WINNER AI", 21, Color.WHITE).apply { setTypeface(typeface, Typeface.BOLD) })
-        brandBox.addView(label("PERSONAL INTELLIGENCE  /  ONLINE", 9, Color.rgb(135, 148, 166)))
-        header.addView(brandBox, LinearLayout.LayoutParams(0, -2, 1f))
-        header.addView(smallButton("سرور ⚙") { showServerSettings() })
-        page.addView(header)
+        header.addView(mark, LinearLayout.LayoutParams(dp(48), dp(48)))
+        val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(11), 0, 0, 0) }
+        brand.addView(heading("WINNER AI", 20))
+        brand.addView(label("PERSONAL AI  •  YOUR CONTROL CENTER", 8, muted))
+        header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(smallButton("تنظیمات سرور  ⚙") { showServerSettings() })
+        root.addView(header)
 
         val hero = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(14))
-            background = panel(Color.rgb(22, 25, 34), Color.rgb(95, 31, 47), 20f)
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(15), dp(14), dp(13), dp(14))
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(48, 17, 31), Color.rgb(25, 23, 39), Color.rgb(14, 25, 39))).apply {
+                cornerRadius = dp(25).toFloat(); setStroke(dp(1), Color.rgb(105, 43, 64))
+            }
+            elevation = dp(12).toFloat()
         }
-        hero.addView(label("دستیار هوشمند فارسی", 18, Color.WHITE).apply { setTypeface(typeface, Typeface.BOLD) })
-        hero.addView(label("مکالمهٔ فارسی، فرمان صوتی و اتصال امن به مدل مرکزی", 12, Color.rgb(172, 181, 194)))
-        status = label("●  آماده‌به‌کار", 11, Color.rgb(105, 220, 166)).apply { setPadding(0, dp(10), 0, 0) }
-        hero.addView(status)
-        page.addView(hero, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+        val heroText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL }
+        heroText.addView(chip("نسخهٔ هوشمند شخصی  /  ONLINE", Color.rgb(255, 139, 158)))
+        heroText.addView(space(9))
+        heroText.addView(heading("همیشه یک قدم جلوتر", 19))
+        heroText.addView(label("دستیار فارسی برای گفت‌وگو، صدا و کنترل دستگاه", 11, Color.rgb(190, 197, 211)).apply { setPadding(0, dp(6), 0, dp(8)) })
+        status = label("●  آمادهٔ اتصال", 10, Color.rgb(105, 225, 174))
+        heroText.addView(status)
+        hero.addView(heroText, LinearLayout.LayoutParams(0, -2, 1f))
+        hero.addView(WinnerOrbView(this), LinearLayout.LayoutParams(dp(116), dp(116)))
+        root.addView(hero, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
 
-        val sectionHead = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(2), dp(4), dp(2), dp(8)) }
-        sectionHead.addView(label("گفت‌وگوی شما", 15, Color.WHITE).apply { setTypeface(typeface, Typeface.BOLD) }, LinearLayout.LayoutParams(0, -2, 1f))
-        sectionHead.addView(label("ENCRYPTED LOCAL HISTORY", 9, Color.rgb(112, 124, 142)))
-        page.addView(sectionHead)
-        val scroll = ScrollView(this).apply { isFillViewport = true; clipToPadding = false; setPadding(0, 0, 0, dp(8)); overScrollMode = View.OVER_SCROLL_NEVER }
-        transcript = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(4), 0, dp(10)) }
+        val featureRow = row().apply { gravity = Gravity.CENTER; setPadding(0, 0, 0, dp(12)) }
+        featureRow.addView(feature("گفت‌وگو", "چت هوشمند", "✦", true) { messageInput.requestFocus() }, LinearLayout.LayoutParams(0, dp(88), 1f).apply { marginEnd = dp(6) })
+        featureRow.addView(feature("مکالمه", "ورودی صوتی", "◉", true) { startSpeech() }, LinearLayout.LayoutParams(0, dp(88), 1f).apply { marginEnd = dp(6) })
+        featureRow.addView(feature("بیدارباش", "سلام وینر", "⌁", true) { startWakeWord() }, LinearLayout.LayoutParams(0, dp(88), 1f).apply { marginEnd = dp(6) })
+        featureRow.addView(feature("دستگاه", "ابزارها", "⌘", true) { showDeviceShortcuts() }, LinearLayout.LayoutParams(0, dp(88), 1f))
+        root.addView(featureRow)
+
+        val chatHead = row().apply { setPadding(dp(2), dp(1), dp(2), dp(8)) }
+        chatHead.addView(heading("فضای گفت‌وگو", 15), LinearLayout.LayoutParams(0, -2, 1f))
+        chatHead.addView(chip("LOCAL HISTORY  •  PRIVATE"))
+        root.addView(chatHead)
+
+        val chatSurface = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = glass(Color.rgb(13, 17, 26), 22f); elevation = dp(5).toFloat()
+        }
+        val scroll = ScrollView(this).apply { isFillViewport = true; clipToPadding = false; overScrollMode = View.OVER_SCROLL_NEVER }
+        transcript = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(2), dp(4), dp(2), dp(8)) }
         scroll.addView(transcript)
-        page.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        chatSurface.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(chatSurface, LinearLayout.LayoutParams(-1, 0, 1f).apply { bottomMargin = dp(10) })
 
-        val composer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(10), dp(12), dp(10)); background = panel(Color.rgb(19, 23, 32), Color.rgb(43, 51, 65), 20f) }
-        val inputRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val composer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(11), dp(10), dp(11), dp(10))
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.rgb(28, 33, 46), Color.rgb(17, 21, 31))).apply {
+                cornerRadius = dp(21).toFloat(); setStroke(dp(1), Color.rgb(62, 70, 88))
+            }
+            elevation = dp(8).toFloat()
+        }
+        val composeTop = row().apply { gravity = Gravity.CENTER_VERTICAL }
+        composeTop.addView(chip("پیام جدید", Color.rgb(255, 143, 161)))
+        composeTop.addView(label("متن یا صدایت را وارد کن", 10, muted).apply { setPadding(dp(8), 0, 0, 0) })
+        composer.addView(composeTop)
+        composer.addView(space(8))
+        val inputRow = row()
         messageInput = EditText(this).apply {
-            hint = "پیامت را اینجا بنویس…"; setTextColor(Color.WHITE); setHintTextColor(Color.rgb(120, 132, 150)); setPadding(dp(12), dp(10), dp(12), dp(10)); minLines = 1; maxLines = 4
+            hint = "از WINNER هر چیزی بپرس…"; setTextColor(Color.WHITE); setHintTextColor(Color.rgb(115, 128, 149))
+            setPadding(dp(13), dp(11), dp(13), dp(11)); minLines = 1; maxLines = 3
             gravity = Gravity.TOP or Gravity.RIGHT; textDirection = View.TEXT_DIRECTION_FIRST_STRONG
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-            background = rounded(Color.rgb(29, 34, 45), 14f)
+            background = rounded(Color.rgb(31, 37, 50), 15f)
         }
         inputRow.addView(messageInput, LinearLayout.LayoutParams(0, -2, 1f))
-        inputRow.addView(smallButton("🎙") { startSpeech() })
+        inputRow.addView(smallButton("🎙") { startSpeech() }.apply { textSize = 17f }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(7) })
         composer.addView(inputRow)
-        sendButton = actionButton("ارسال پیام  ➤") { sendMessage() }
-        composer.addView(sendButton, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(8) })
-        page.addView(composer, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        sendButton = actionButton("ارسال پیام   ➤") { sendMessage() }
+        composer.addView(sendButton, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(8) })
+        root.addView(composer, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
 
-        val tools = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(0, dp(9), 0, 0) }
-        tools.addView(smallButton("＋ گفت‌وگوی جدید") { confirmClearHistory() }, LinearLayout.LayoutParams(0, -2, 1f))
-        tools.addView(smallButton("میان‌برها") { showDeviceShortcuts() }, LinearLayout.LayoutParams(0, -2, 1f))
-        tools.addView(smallButton("کنترل روت") { showRootControls() }, LinearLayout.LayoutParams(0, -2, 1f))
-        page.addView(tools)
-        val voice = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(0, dp(4), 0, 0) }
-        voice.addView(smallButton("▶ سلام وینر") { startWakeWord() }, LinearLayout.LayoutParams(0, -2, 1f))
-        voice.addView(smallButton("■ توقف میکروفون") { stopWakeWord() }, LinearLayout.LayoutParams(0, -2, 1f))
-        voice.addView(smallButton("خواندن پاسخ") { speakLastAnswer() }, LinearLayout.LayoutParams(0, -2, 1f))
-        page.addView(voice)
-        setContentView(page)
+        val dock = row().apply { gravity = Gravity.CENTER; setPadding(0, dp(2), 0, 0) }
+        dock.addView(smallButton("＋ جدید") { confirmClearHistory() }, LinearLayout.LayoutParams(0, dp(43), 1f).apply { marginEnd = dp(5) })
+        dock.addView(smallButton("⌘ میان‌برها") { showDeviceShortcuts() }, LinearLayout.LayoutParams(0, dp(43), 1f).apply { marginEnd = dp(5) })
+        dock.addView(smallButton("◉ سلام وینر") { startWakeWord() }, LinearLayout.LayoutParams(0, dp(43), 1f).apply { marginEnd = dp(5) })
+        dock.addView(smallButton("⚙ روت") { showRootControls() }, LinearLayout.LayoutParams(0, dp(43), 1f))
+        root.addView(dock)
+        val future = label("در مسیر توسعه: حافظهٔ هوشمند  •  اتوماسیون  •  ابزارهای بیشتر  •  اتصال‌های جدید", 9, Color.rgb(91, 103, 123)).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(7), 0, 0)
+        }
+        root.addView(future)
+        setContentView(root)
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
@@ -508,5 +565,35 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         tts?.shutdown()
         worker.shutdownNow()
         super.onDestroy()
+    }
+}
+
+
+private class WinnerOrbView(context: Context) : View(context) {
+    private val density = resources.displayMetrics.density
+    private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    private fun d(v: Float) = v * density
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        super.onDraw(canvas)
+        val cx = width / 2f; val cy = height / 2f; val r = minOf(width, height) * 0.39f
+        paint.style = android.graphics.Paint.Style.FILL
+        paint.shader = android.graphics.RadialGradient(cx, cy, r * 1.8f,
+            intArrayOf(Color.argb(95, 255, 42, 87), Color.argb(22, 111, 48, 130), Color.TRANSPARENT), null, android.graphics.Shader.TileMode.CLAMP)
+        canvas.drawCircle(cx, cy, r * 1.8f, paint)
+        paint.shader = null; paint.style = android.graphics.Paint.Style.STROKE; paint.strokeWidth = d(1.2f)
+        paint.color = Color.argb(120, 255, 119, 147); canvas.drawCircle(cx, cy, r * 1.18f, paint)
+        paint.color = Color.argb(65, 113, 179, 255); canvas.drawCircle(cx, cy, r * 1.32f, paint)
+        paint.style = android.graphics.Paint.Style.FILL
+        paint.shader = android.graphics.RadialGradient(cx - r * .34f, cy - r * .42f, r * 1.55f,
+            intArrayOf(Color.rgb(255, 174, 190), Color.rgb(244, 47, 91), Color.rgb(99, 18, 55), Color.rgb(18, 22, 42)),
+            floatArrayOf(0f, .28f, .7f, 1f), android.graphics.Shader.TileMode.CLAMP)
+        canvas.drawCircle(cx, cy, r, paint); paint.shader = null
+        paint.color = Color.argb(90, 255, 255, 255)
+        canvas.drawOval(cx - r * .56f, cy - r * .72f, cx + r * .12f, cy - r * .48f, paint)
+        paint.style = android.graphics.Paint.Style.STROKE; paint.strokeWidth = d(2.2f)
+        paint.color = Color.argb(190, 255, 213, 224)
+        canvas.drawArc(cx - r * .72f, cy - r * .72f, cx + r * .72f, cy + r * .72f, 205f, 105f, false, paint)
+        paint.style = android.graphics.Paint.Style.FILL; paint.color = Color.WHITE
+        canvas.drawCircle(cx, cy, d(3.2f), paint)
     }
 }
