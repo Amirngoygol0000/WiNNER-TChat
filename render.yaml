@@ -1,0 +1,41 @@
+services:
+  - type: web
+    name: winner-ai-api
+    runtime: docker
+    plan: starter
+    region: frankfurt
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeployTrigger: checksPass
+    disk:
+      name: winner-ai-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: DATABASE_PATH
+        value: /data/devices.db
+      - key: JWT_SECRET
+        generateValue: true
+      - key: ADMIN_BOOTSTRAP_TOKEN
+        generateValue: true
+      - key: ADMIN_PANEL_COOKIE_SECURE
+        value: "true"
+      - key: PYTHONUNBUFFERED
+        value: "1"
+      - key: ADMIN_PANEL_USERNAME
+        sync: false
+      - key: ADMIN_PANEL_PASSWORD_HASH
+        sync: false
+      - key: AI_CONFIG_ENCRYPTION_KEY
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: OPENROUTER_MODEL
+        value: openrouter/free
+      - key: LIVEKIT_API_KEY
+        sync: false
+      - key: LIVEKIT_API_SECRET
+        sync: false
+      - key: LIVEKIT_PUBLIC_URL
+        sync: false
