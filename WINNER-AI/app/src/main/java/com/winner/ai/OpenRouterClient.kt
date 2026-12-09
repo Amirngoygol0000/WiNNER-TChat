@@ -23,7 +23,8 @@ internal class OpenRouterClient {
         model: String,
         history: List<ChatMessage>,
         provider: String = "openrouter",
-        protocol: String = "openai"
+        protocol: String = "openai",
+        customBaseUrl: String? = null
     ): String {
         val agentRouter = provider == "agentrouter"
         val anthropic = agentRouter && protocol == "anthropic"
@@ -31,6 +32,7 @@ internal class OpenRouterClient {
         val endpoint = when {
             anthropic -> "https://co.agentrouter.org/v1/messages"
             agentRouter -> "https://co.agentrouter.org/v1/chat/completions"
+            provider == "custom" -> normalizeBaseUrl(customBaseUrl ?: throw IllegalArgumentException("نشانی سرویس سفارشی تنظیم نشده است.")) + "/chat/completions"
             else -> "https://openrouter.ai/api/v1/chat/completions"
         }
         val builder = Request.Builder()
@@ -41,8 +43,8 @@ internal class OpenRouterClient {
             builder.header("x-api-key", apiKey)
                 .header("anthropic-version", "2023-06-01")
         } else {
-            builder.header("Authorization", "Bearer $apiKey")
-            if (!agentRouter) builder.header("X-Title", "WINNER AI Android")
+            if (apiKey.isNotBlank()) builder.header("Authorization", "Bearer $apiKey")
+            if (!agentRouter && provider == "openrouter") builder.header("X-Title", "WINNER AI Android")
         }
         val request = builder.post(payload.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
         http.newCall(request).execute().use { response ->
@@ -52,7 +54,7 @@ internal class OpenRouterClient {
                     JSONObject(raw).optJSONObject("error")?.optString("message")
                         ?: JSONObject(raw).optString("message")
                 }.getOrNull().orEmpty()
-                val service = if (agentRouter) "AgentRouter" else "OpenRouter"
+                val service = when (provider) { "agentrouter" -> "AgentRouter"; "custom" -> "سرویس سفارشی"; else -> "OpenRouter" }
                 throw IllegalStateException(
                     when (response.code) {
                         400 -> "درخواست نامعتبر است؛ قالب API یا شناسه مدل را بررسی کن. ${detail.take(160)}"
@@ -69,6 +71,36 @@ internal class OpenRouterClient {
             if (answer.isBlank()) throw IllegalStateException("متن پاسخ مدل خالی بود.")
             return answer
         }
+    }
+
+    fun listModels(apiKey: String, provider: String, customBaseUrl: String? = null): List<String> {
+        val base = when (provider) {
+            "openrouter" -> "https://openrouter.ai/api/v1"
+            "agentrouter" -> "https://co.agentrouter.org/v1"
+            "custom" -> normalizeBaseUrl(customBaseUrl ?: throw IllegalArgumentException("نشانی سرویس وارد نشده است."))
+            else -> throw IllegalArgumentException("سرویس ناشناخته است.")
+        }
+        val requestBuilder = Request.Builder().url("$base/models").header("Accept", "application/json")
+        if (apiKey.isNotBlank()) requestBuilder.header("Authorization", "Bearer $apiKey")
+        val request = requestBuilder.get().build()
+        http.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("دریافت فهرست مدل‌ها ناموفق بود (${response.code}): ${raw.take(180)}")
+            val arr = JSONObject(raw).optJSONArray("data") ?: throw IllegalStateException("پاسخ /models معتبر نیست.")
+            return (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.optString("id")?.takeIf(String::isNotBlank) }.distinct().sorted()
+        }
+    }
+
+    private fun normalizeBaseUrl(value: String): String {
+        val trimmed = value.trim().trimEnd('/')
+        val uri = java.net.URI(trimmed)
+        val host = uri.host?.lowercase() ?: throw IllegalArgumentException("نشانی پایه معتبر نیست.")
+        val local = host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "10.0.2.2"
+        require(uri.scheme == "https" || (uri.scheme == "http" && local)) {
+            "برای امنیت، سرویس سفارشی باید HTTPS باشد؛ HTTP فقط برای localhost مجاز است."
+        }
+        require(uri.userInfo == null && uri.query == null && uri.fragment == null) { "نشانی پایه نباید اطلاعات ورود، query یا fragment داشته باشد." }
+        return trimmed
     }
 
     private fun buildOpenAiPayload(model: String, history: List<ChatMessage>): String {

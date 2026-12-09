@@ -72,7 +72,7 @@ internal object SecureStore {
     }
 
     fun loadModel(context: Context, provider: String = "openrouter"): String {
-        val fallback = if (provider == "agentrouter") "gpt-5.5" else "openrouter/auto"
+        val fallback = when (provider) { "agentrouter" -> "gpt-5.5"; "custom" -> "local-model"; else -> "openrouter/auto" }
         return prefs(context).getString("${provider}_model", null)
             ?: if (provider == "openrouter") prefs(context).getString("model", fallback) ?: fallback else fallback
     }
@@ -90,6 +90,21 @@ internal object SecureStore {
 
     fun loadProtocol(context: Context): String =
         prefs(context).getString("agentrouter_protocol", "openai") ?: "openai"
+
+
+    fun saveBaseUrl(context: Context, value: String, provider: String = "custom") {
+        prefs(context).edit().putString("${provider}_base_url", encrypt(value)).apply()
+    }
+
+    fun loadBaseUrl(context: Context, provider: String = "custom"): String? =
+        prefs(context).getString("${provider}_base_url", null)?.let { runCatching { decrypt(it) }.getOrNull() }
+
+    fun saveProviderName(context: Context, value: String) {
+        prefs(context).edit().putString("custom_provider_name", value).apply()
+    }
+
+    fun loadProviderName(context: Context): String =
+        prefs(context).getString("custom_provider_name", "سرویس سفارشی") ?: "سرویس سفارشی"
 
     fun saveHistory(context: Context, messages: List<ChatMessage>) {
         val array = JSONArray()
