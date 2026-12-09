@@ -86,3 +86,8 @@ print("OpenRouter key saved privately.")
 PY
 tchat-host restart
 ~~~
+
+
+## WINNER AI — private admin dashboard
+
+The WINNER AI backend now includes a private owner-only web console at `/admin`. Configure the server-only secrets described in [the admin panel guide](docs/WINNER-AI-ADMIN-PANEL.md) before deployment. Never place admin passwords or shared provider API keys in the public APK or repository.

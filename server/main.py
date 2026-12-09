@@ -5,6 +5,7 @@ import re
 import secrets
 import sqlite3
 import time
+from urllib.parse import urlparse
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator, Literal, Optional
@@ -16,6 +17,7 @@ from pydantic import BaseModel, Field
 from nacl.exceptions import BadSignatureError
 from nacl.signing import VerifyKey
 from livekit import api as livekit_api
+from server.admin_panel import router as admin_panel_router, active_ai_provider, db as admin_db
 
 APP_DIR = Path(__file__).resolve().parent.parent
 DB_PATH = Path(os.getenv("DATABASE_PATH", str(APP_DIR / "data" / "devices.db")))
@@ -33,7 +35,8 @@ HEX_SIGNATURE = re.compile(r"^[0-9a-fA-F]{128}$")
 if len(JWT_SECRET) < 32:
     raise RuntimeError("Set JWT_SECRET to a random value of at least 32 characters")
 
-app = FastAPI(title="WiNNER TChat Relay", version="0.3.0")
+app = FastAPI(title="WiNNER TChat Relay", version="0.4.0")
+app.include_router(admin_panel_router)
 connections: dict[str, WebSocket] = {}
 
 
@@ -226,42 +229,84 @@ def device_public_keys(conn: sqlite3.Connection, device_id: str) -> dict:
 
 @app.get("/health")
 def health() -> dict:
-    return {"status": "ok", "service": "winner-tchat-relay", "version": "0.3.0"}
+    return {"status": "ok", "service": "winner-tchat-relay", "version": "0.4.0"}
+
+
+@app.get("/v1/app-config")
+def app_config() -> dict:
+    with admin_db() as conn:
+        rows = {row["setting_key"]: row["setting_value"] for row in conn.execute("SELECT setting_key,setting_value FROM admin_settings WHERE setting_key IN ('announcement','maintenance_mode','public_registration')").fetchall()}
+    return {"announcement": rows.get("announcement", ""), "maintenance_mode": rows.get("maintenance_mode", "false") == "true", "registration_open": rows.get("public_registration", "true") == "true"}
 
 
 @app.post("/v1/ai/chat")
 async def ai_chat(body: AIChatRequest, device_id: str = Depends(current_device)) -> dict:
-    api_key = os.getenv("OPENROUTER_API_KEY", "").strip()
-    if not api_key:
-        raise HTTPException(status_code=503, detail="AI service is not configured")
-    model = os.getenv("OPENROUTER_MODEL", "openrouter/free").strip() or "openrouter/free"
     if len(body.messages) > 12:
         raise HTTPException(status_code=422, detail="Too many conversation messages")
     if body.messages[-1].role != "user":
         raise HTTPException(status_code=422, detail="The final conversation message must be from the user")
     if sum(len(item.content) for item in body.messages) > 12000:
         raise HTTPException(status_code=422, detail="Conversation is too long")
-    messages = [{"role": "system", "content": "You are WiNNER TChat AI, a helpful assistant. Reply in the language used by the user unless asked otherwise. Be accurate, concise, and age-appropriate."}]
+    system_prompt = "You are WINNER AI, a helpful assistant. Reply in the language used by the user unless asked otherwise. Be accurate, concise, and age-appropriate."
+    with admin_db() as conn:
+        prompt_row = conn.execute("SELECT setting_value FROM admin_settings WHERE setting_key='system_prompt'").fetchone()
+        token_row = conn.execute("SELECT setting_value FROM admin_settings WHERE setting_key='max_output_tokens'").fetchone()
+    if prompt_row and prompt_row[0].strip():
+        system_prompt = prompt_row[0]
+    max_output_tokens = max(64, min(8192, int(token_row[0]) if token_row else 900))
+    messages = [{"role": "system", "content": system_prompt}]
     messages.extend({"role": item.role, "content": item.content.strip()} for item in body.messages)
     if not messages[-1]["content"]:
         raise HTTPException(status_code=422, detail="Message cannot be empty")
 
+    with admin_db() as conn:
+        settings = {row["setting_key"]: row["setting_value"] for row in conn.execute("SELECT setting_key,setting_value FROM admin_settings").fetchall()}
+    if settings.get("maintenance_mode", "false") == "true":
+        raise HTTPException(status_code=503, detail="WINNER AI is temporarily in maintenance mode")
+    minute_limit = max(0, min(10000, int(settings.get("minute_ai_limit", "10"))))
+    day_limit = max(0, min(10000, int(settings.get("daily_ai_limit", "80"))))
     now = int(time.time())
     with db() as conn:
         conn.execute("DELETE FROM ai_requests WHERE created_at < ?", (now - 86400,))
         minute_count = conn.execute("SELECT COUNT(*) FROM ai_requests WHERE device_id=? AND created_at>=?", (device_id, now - 60)).fetchone()[0]
         day_count = conn.execute("SELECT COUNT(*) FROM ai_requests WHERE device_id=? AND created_at>=?", (device_id, now - 86400)).fetchone()[0]
-        if minute_count >= 10 or day_count >= 80:
+        if minute_limit == 0 or day_limit == 0 or minute_count >= minute_limit or day_count >= day_limit:
             raise HTTPException(status_code=429, detail="AI request limit reached; try again later")
         conn.execute("INSERT INTO ai_requests(device_id, created_at) VALUES(?,?)", (device_id, now))
 
+    configured = active_ai_provider()
+    if configured:
+        provider_id = configured["provider_id"]
+        model = configured["model"]
+        base_url = configured["base_url"].rstrip("/")
+        protocol = configured["protocol"]
+        api_key = configured["api_key"]
+    else:
+        api_key = os.getenv("OPENROUTER_API_KEY", "").strip()
+        model = os.getenv("OPENROUTER_MODEL", "openrouter/free").strip() or "openrouter/free"
+        base_url = "https://openrouter.ai/api/v1"
+        protocol = "openai"
+        provider_id = "openrouter-env"
+    local_host = (urlparse(base_url).hostname or "").lower() in {"localhost", "127.0.0.1", "::1"}
+    if not api_key and not local_host:
+        raise HTTPException(status_code=503, detail="AI service is not configured")
+
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(45.0, connect=10.0)) as client:
-            response = await client.post(
-                "https://openrouter.ai/api/v1/chat/completions",
-                headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json", "X-OpenRouter-Title": "WiNNER TChat"},
-                json={"model": model, "messages": messages, "max_tokens": 700, "temperature": 0.7},
-            )
+        async with httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=12.0), follow_redirects=False) as client:
+            if protocol == "anthropic":
+                system_text = "\n".join(item["content"] for item in messages if item["role"] == "system")
+                user_messages = [{"role": item["role"], "content": item["content"]} for item in messages if item["role"] != "system"]
+                headers = {"Content-Type": "application/json", "anthropic-version": "2023-06-01"}
+                if api_key:
+                    headers["x-api-key"] = api_key
+                response = await client.post(base_url + "/messages", headers=headers, json={"model": model, "max_tokens": max_output_tokens, "system": system_text, "messages": user_messages})
+            else:
+                headers = {"Content-Type": "application/json"}
+                if api_key:
+                    headers["Authorization"] = f"Bearer {api_key}"
+                if "openrouter.ai" in base_url:
+                    headers["X-OpenRouter-Title"] = "WINNER AI"
+                response = await client.post(base_url + "/chat/completions", headers=headers, json={"model": model, "messages": messages, "max_tokens": max_output_tokens, "temperature": 0.7})
     except httpx.TimeoutException:
         raise HTTPException(status_code=504, detail="AI provider timed out")
     except httpx.HTTPError:
@@ -275,18 +320,29 @@ async def ai_chat(body: AIChatRequest, device_id: str = Depends(current_device))
         error = data.get("error", {}) if isinstance(data, dict) else {}
         message = error.get("message", "AI provider rejected the request") if isinstance(error, dict) else "AI provider rejected the request"
         raise HTTPException(status_code=502, detail=str(message)[:240])
-    choices = data.get("choices", []) if isinstance(data, dict) else []
-    if not choices or not isinstance(choices[0], dict):
-        raise HTTPException(status_code=502, detail="AI provider returned no answer")
-    message = choices[0].get("message")
-    answer = message.get("content") if isinstance(message, dict) else None
+    if protocol == "anthropic":
+        blocks = data.get("content", []) if isinstance(data, dict) else []
+        answer = "\\n".join(block.get("text", "") for block in blocks if isinstance(block, dict) and block.get("type") == "text")
+    else:
+        choices = data.get("choices", []) if isinstance(data, dict) else []
+        message = choices[0].get("message") if choices and isinstance(choices[0], dict) else None
+        answer = message.get("content") if isinstance(message, dict) else None
     if not isinstance(answer, str) or not answer.strip():
         raise HTTPException(status_code=502, detail="AI provider returned an empty answer")
-    return {"reply": answer.strip(), "model": data.get("model", model)}
+    with admin_db() as conn:
+        conn.execute("INSERT INTO ai_usage_web(device_id,provider_id,model,status,created_at) VALUES(?,?,?,?,?)", (device_id, provider_id, model, "success", int(time.time())))
+    return {"reply": answer.strip(), "model": data.get("model", model), "provider": provider_id}
 
 
 @app.post("/v1/devices", status_code=201)
 def create_device(body: DeviceCreate) -> dict:
+    with admin_db() as conn:
+        registration = conn.execute("SELECT setting_value FROM admin_settings WHERE setting_key='public_registration'").fetchone()
+        maintenance = conn.execute("SELECT setting_value FROM admin_settings WHERE setting_key='maintenance_mode'").fetchone()
+    if registration and registration[0] == "false":
+        raise HTTPException(status_code=403, detail="Public registration is currently closed")
+    if maintenance and maintenance[0] == "true":
+        raise HTTPException(status_code=503, detail="Service is temporarily in maintenance mode")
     if not HEX_32.fullmatch(body.box_public_key) or not HEX_32.fullmatch(body.signing_public_key):
         raise HTTPException(status_code=400, detail="Public keys must be 32-byte hexadecimal values")
     if not body.monitoring_consent:

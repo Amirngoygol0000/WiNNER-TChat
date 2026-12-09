@@ -1,0 +1,67 @@
+import os
+import secrets
+import tempfile
+from pathlib import Path
+
+from argon2 import PasswordHasher
+
+_tmp = tempfile.TemporaryDirectory()
+os.environ["JWT_SECRET"] = secrets.token_hex(32)
+os.environ["DATABASE_PATH"] = str(Path(_tmp.name) / "admin-test.db")
+os.environ["ADMIN_PANEL_USERNAME"] = "owner-test"
+os.environ["ADMIN_PANEL_PASSWORD_HASH"] = PasswordHasher().hash("Very-Strong-Test-Password-123!")
+os.environ["ADMIN_PANEL_COOKIE_SECURE"] = "false"
+os.environ["AI_CONFIG_ENCRYPTION_KEY"] = secrets.token_hex(32)
+os.environ["ADMIN_BOOTSTRAP_TOKEN"] = "test-bootstrap-token-" + secrets.token_hex(16)
+
+from fastapi.testclient import TestClient
+from server.main import app, startup
+from server.admin_panel import init_tables
+startup()
+init_tables()
+
+client = TestClient(app)
+
+
+def test_admin_panel_login_is_owner_only_and_csrf_protected():
+    assert client.get("/v1/admin-panel/me").status_code == 401
+    bad = client.post("/v1/admin-panel/login", json={"username": "other", "password": "Very-Strong-Test-Password-123!"})
+    assert bad.status_code == 401
+    good = client.post("/v1/admin-panel/login", json={"username": "owner-test", "password": "Very-Strong-Test-Password-123!"})
+    assert good.status_code == 200
+    assert client.get("/v1/admin-panel/me").json()["role"] == "owner"
+    no_csrf = client.put("/v1/admin-panel/settings", json={"settings": {"maintenance_mode": "true"}})
+    assert no_csrf.status_code == 403
+    csrf = good.json()["csrf_token"]
+    saved = client.put("/v1/admin-panel/settings", headers={"X-CSRF-Token": csrf}, json={"settings": {"maintenance_mode": "true", "daily_ai_limit": "30"}})
+    assert saved.status_code == 200
+    settings = client.get("/v1/admin-panel/settings").json()["settings"]
+    assert settings["maintenance_mode"] == "true"
+    assert settings["daily_ai_limit"] == "30"
+
+
+def test_provider_api_key_is_never_returned_and_is_encrypted():
+    login = client.post("/v1/admin-panel/login", json={"username": "owner-test", "password": "Very-Strong-Test-Password-123!"})
+    csrf = login.json()["csrf_token"]
+    response = client.post("/v1/admin-panel/providers", headers={"X-CSRF-Token": csrf}, json={
+        "provider_id": "test-router", "display_name": "Test Router", "base_url": "https://example.com/v1",
+        "protocol": "openai", "model": "test-model", "api_key": "never-return-this-secret", "enabled": True, "is_default": True,
+    })
+    assert response.status_code == 200, response.text
+    listing = client.get("/v1/admin-panel/providers")
+    assert listing.status_code == 200
+    assert "never-return-this-secret" not in listing.text
+    from server.admin_panel import active_ai_provider
+    assert active_ai_provider()["api_key"] == "never-return-this-secret"
+
+
+def test_localhost_provider_can_use_no_api_key():
+    login = client.post("/v1/admin-panel/login", json={"username": "owner-test", "password": "Very-Strong-Test-Password-123!"})
+    csrf = login.json()["csrf_token"]
+    response = client.post("/v1/admin-panel/providers", headers={"X-CSRF-Token": csrf}, json={
+        "provider_id": "local", "display_name": "Local Model", "base_url": "http://127.0.0.1:8080/v1",
+        "protocol": "openai", "model": "local-model", "api_key": "", "enabled": True, "is_default": True,
+    })
+    assert response.status_code == 200, response.text
+    from server.admin_panel import active_ai_provider
+    assert active_ai_provider()["api_key"] == ""
