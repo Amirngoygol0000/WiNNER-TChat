@@ -49,9 +49,9 @@ class MainActivity : AppCompatActivity() {
     private fun async(block: () -> Unit) { worker.execute { try { block() } catch (e: Exception) { runOnUiThread { toast(e.message ?: "ارتباط با سرور برقرار نشد") } } } }
 
     private fun showLogin() {
-        val page = page(); page.addView(label("WINNER AI ADMIN", 28, RED, true)); page.addView(label("پنل خصوصی مدیریت • فقط روی همین گوشی", 13, MUTED))
+        val page = page(); page.addView(hero("WINNER AI  /  ADMIN", "کنسول مدیریت خصوصی", "دسترسی محلی و امن به تنظیمات سرویس")); page.addView(label("ورود مدیر اصلی", 17, WHITE, true))
         val user = field("نام کاربری مدیر"); val pass = field("رمز عبور مدیر", true); page.addView(user); page.addView(pass)
-        page.addView(button("ورود امن") {
+        page.addView(primaryButton("ورود امن  →") {
             val u = user.text.toString().trim(); val p = pass.text.toString()
             if (u.isBlank() || p.isBlank()) { toast("نام کاربری و رمز را وارد کن"); return@button }
             async { val result = request("POST", "/v1/admin-panel/login", JSONObject().put("username", u).put("password", p)); csrf = result.optString("csrf_token"); runOnUiThread { pass.text.clear(); showDashboard() } }
@@ -59,11 +59,11 @@ class MainActivity : AppCompatActivity() {
         page.addView(label("ابتدا سرور محلی را در Termux اجرا کن. این برنامه فقط به 127.0.0.1 متصل می‌شود.", 12, MUTED)); setContentView(scroll(page))
     }
     private fun showDashboard() {
-        val page = page(); page.addView(label("WINNER AI ADMIN", 25, RED, true)); page.addView(label("کنترل خصوصی روی این دستگاه", 12, MUTED))
-        page.addView(button("نمای کلی و بروزرسانی") { loadOverview() }); page.addView(button("ارائه‌دهنده‌ها و مدل‌ها") { loadProviders() })
-        page.addView(button("تنظیمات هوش مصنوعی") { loadSettings() }); page.addView(button("کاربران") { loadUsers() }); page.addView(button("گزارش فعالیت مدیر") { loadAudit() })
+        val page = page(); page.addView(hero("WINNER AI  /  CONTROL CENTER", "داشبورد مدیریت", "کنترل سرویس، مدل‌ها و کاربران از همین دستگاه"))
+        page.addView(primaryButton("نمای کلی سرویس  →") { loadOverview() }); page.addView(button("ارائه‌دهنده‌ها و مدل‌ها  ·  API / MODELS") { loadProviders() })
+        page.addView(button("تنظیمات هوش مصنوعی") { loadSettings() }); page.addView(button("مدیریت کاربران") { loadUsers() }); page.addView(button("گزارش فعالیت مدیر") { loadAudit() })
         page.addView(button("خروج از حساب مدیر") { async { request("POST", "/v1/admin-panel/logout", JSONObject()); csrf = ""; runOnUiThread { showLogin() } } })
-        page.addView(label("سرور محلی: 127.0.0.1:8000", 12, MUTED)); setContentView(scroll(page))
+        page.addView(label("●  LOCAL HOST  ·  127.0.0.1:8000", 10, 0xFF72D8AA.toInt())); setContentView(scroll(page))
     }
     private fun loadOverview() = async {
         val o = request("GET", "/v1/admin-panel/overview")
@@ -136,12 +136,20 @@ class MainActivity : AppCompatActivity() {
         val events = request("GET", "/v1/admin-panel/audit").optJSONArray("events") ?: JSONArray()
         runOnUiThread { val page = page(); page.addView(label("گزارش فعالیت", 23, RED, true)); for (i in 0 until events.length()) { val e = events.getJSONObject(i); page.addView(label("${e.optString("action")} • ${e.optString("target")}\n${e.optString("created_at")}", 13, WHITE)) }; page.addView(button("بازگشت") { showDashboard() }); setContentView(scroll(page)) }
     }
-    private fun page() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 22, 20, 24); setBackgroundColor(BG) }
-    private fun scroll(v: View) = ScrollView(this).apply { isFillViewport = true; setBackgroundColor(BG); addView(v) }
-    private fun label(text: String, size: Int, color: Int, bold: Boolean = false) = TextView(this).apply { this.text = text; textSize = size.toFloat(); setTextColor(color); gravity = Gravity.RIGHT; textDirection = View.TEXT_DIRECTION_FIRST_STRONG; setPadding(0, 10, 0, 10); if (bold) setTypeface(typeface, Typeface.BOLD) }
-    private fun field(hintText: String, secret: Boolean = false) = EditText(this).apply { hint = hintText; setTextColor(WHITE); setHintTextColor(MUTED); textDirection = View.TEXT_DIRECTION_FIRST_STRONG; setPadding(14, 8, 14, 8); background = rounded(CARD); if (secret) inputType = 129 }
-    private fun button(text: String, action: () -> Unit) = Button(this).apply { this.text = text; setTextColor(WHITE); background = rounded(RED); setOnClickListener { action() }; isAllCaps = false; setPadding(10, 5, 10, 5) }
-    private fun rounded(color: Int) = GradientDrawable().apply { setColor(color); cornerRadius = 18f }
+    private fun hero(kicker: String, title: String, subtitle: String) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL; setPadding(20, 20, 20, 20)
+        background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF281521.toInt(), 0xFF171D29.toInt())).apply { cornerRadius = 22f; setStroke(1, 0xFF663147.toInt()) }
+        addView(label(kicker, 10, 0xFFFF8196.toInt(), true))
+        addView(label(title, 23, WHITE, true))
+        addView(label(subtitle, 12, MUTED))
+    }
+    private fun page() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(22, 24, 22, 28); background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xFF15111A.toInt(), BG, BG)) }
+    private fun scroll(v: View) = ScrollView(this).apply { isFillViewport = true; setBackgroundColor(BG); clipToPadding = false; overScrollMode = View.OVER_SCROLL_NEVER; addView(v) }
+    private fun label(text: String, size: Int, color: Int, bold: Boolean = false) = TextView(this).apply { this.text = text; textSize = size.toFloat(); setTextColor(color); gravity = Gravity.RIGHT; textDirection = View.TEXT_DIRECTION_FIRST_STRONG; setPadding(2, 12, 2, 12); if (bold) setTypeface(typeface, Typeface.BOLD); setLineSpacing(3f, 1.08f) }
+    private fun field(hintText: String, secret: Boolean = false) = EditText(this).apply { hint = hintText; setTextColor(WHITE); setHintTextColor(MUTED); textDirection = View.TEXT_DIRECTION_FIRST_STRONG; setPadding(16, 13, 16, 13); background = GradientDrawable().apply { setColor(0xFF111722.toInt()); cornerRadius = 16f; setStroke(1, 0xFF344052.toInt()) }; if (secret) inputType = 129 }
+    private fun button(text: String, action: () -> Unit) = Button(this).apply { this.text = text; textSize = 13f; setTextColor(0xFFF4F6FA.toInt()); background = GradientDrawable().apply { setColor(0xFF1A202C.toInt()); cornerRadius = 16f; setStroke(1, 0xFF593044.toInt()) }; setOnClickListener { action() }; isAllCaps = false; minHeight = 50; setPadding(16, 8, 16, 8); stateListAnimator = null }
+    private fun primaryButton(text: String, action: () -> Unit) = Button(this).apply { this.text = text; textSize = 14f; setTextColor(WHITE); background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xFFE12F50.toInt(), 0xFF941A3D.toInt())).apply { cornerRadius = 16f }; setOnClickListener { action() }; isAllCaps = false; minHeight = 54; stateListAnimator = null }
+    private fun rounded(color: Int) = GradientDrawable().apply { setColor(color); cornerRadius = 18f; setStroke(1, 0xFF364154.toInt()) }
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
     override fun onDestroy() { worker.shutdown(); super.onDestroy() }
     companion object { private const val BG = 0xFF09090D.toInt(); private const val CARD = 0xFF20202A.toInt(); private const val RED = 0xFFFF304F.toInt(); private const val WHITE = 0xFFFFFFFF.toInt(); private const val MUTED = 0xFFAAAAAF.toInt() }

@@ -30,7 +30,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private val worker = Executors.newSingleThreadExecutor()
     private val backend = BackendClient()
     private val history = mutableListOf<ChatMessage>()
-    private lateinit var transcript: TextView
+    private lateinit var transcript: LinearLayout
     private lateinit var messageInput: EditText
     private lateinit var status: TextView
     private lateinit var sendButton: Button
@@ -54,114 +54,108 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private fun buildUi() {
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(16, 14, 16, 12)
-            setBackgroundColor(Color.rgb(9, 9, 13))
+            setPadding(dp(18), dp(14), dp(18), dp(12))
+            setBackgroundColor(Color.rgb(8, 10, 15))
         }
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val brand = TextView(this).apply {
-            text = "WINNER AI"
-            textSize = 25f
-            setTextColor(Color.rgb(255, 55, 82))
-            setTypeface(typeface, Typeface.BOLD)
-        }
-        header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
-        header.addView(smallButton("تنظیمات سرور") { showServerSettings() })
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(4), 0, dp(12)) }
+        val mark = ImageView(this).apply { setImageResource(com.winner.ai.R.drawable.ic_launcher); scaleType = ImageView.ScaleType.CENTER_CROP }
+        header.addView(mark, LinearLayout.LayoutParams(dp(46), dp(46)))
+        val brandBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(11), 0, 0, 0) }
+        brandBox.addView(label("WINNER AI", 21, Color.WHITE).apply { setTypeface(typeface, Typeface.BOLD) })
+        brandBox.addView(label("PERSONAL INTELLIGENCE  /  ONLINE", 9, Color.rgb(135, 148, 166)))
+        header.addView(brandBox, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(smallButton("سرور ⚙") { showServerSettings() })
         page.addView(header)
-        page.addView(label("دستیار فارسی آنلاین • نسخه ۰.۵.۰", 12, Color.LTGRAY))
 
-        status = label("آماده‌ام.", 12, Color.rgb(190, 190, 200))
-        status.setPadding(0, 8, 0, 8)
-        page.addView(status)
+        val hero = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = panel(Color.rgb(22, 25, 34), Color.rgb(95, 31, 47), 20f)
+        }
+        hero.addView(label("دستیار هوشمند فارسی", 18, Color.WHITE).apply { setTypeface(typeface, Typeface.BOLD) })
+        hero.addView(label("گفت‌وگوی متنی و صوتی با اتصال امن به مدل مرکزی", 12, Color.rgb(172, 181, 194)))
+        status = label("●  آماده‌به‌کار", 11, Color.rgb(105, 220, 166)).apply { setPadding(0, dp(10), 0, 0) }
+        hero.addView(status)
+        page.addView(hero, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
 
-        val scroll = ScrollView(this).apply {
-            isFillViewport = true
-            setBackgroundColor(Color.rgb(18, 18, 25))
-        }
-        transcript = TextView(this).apply {
-            textSize = 15f
-            setTextColor(Color.WHITE)
-            setPadding(14, 14, 14, 14)
-            textDirection = View.TEXT_DIRECTION_FIRST_STRONG
-            gravity = Gravity.RIGHT
-            setTextIsSelectable(true)
-        }
+        val sectionHead = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(2), dp(4), dp(2), dp(8)) }
+        sectionHead.addView(label("گفت‌وگوی شما", 15, Color.WHITE).apply { setTypeface(typeface, Typeface.BOLD) }, LinearLayout.LayoutParams(0, -2, 1f))
+        sectionHead.addView(label("ENCRYPTED LOCAL HISTORY", 9, Color.rgb(112, 124, 142)))
+        page.addView(sectionHead)
+        val scroll = ScrollView(this).apply { isFillViewport = true; clipToPadding = false; setPadding(0, 0, 0, dp(8)); overScrollMode = View.OVER_SCROLL_NEVER }
+        transcript = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(4), 0, dp(10)) }
         scroll.addView(transcript)
         page.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
+        val composer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(10), dp(12), dp(10)); background = panel(Color.rgb(19, 23, 32), Color.rgb(43, 51, 65), 20f) }
+        val inputRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         messageInput = EditText(this).apply {
-            hint = "پیامت را بنویس…"
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.GRAY)
-            setPadding(13, 10, 13, 10)
-            minLines = 2
-            maxLines = 5
-            gravity = Gravity.TOP or Gravity.RIGHT
+            hint = "پیامت را اینجا بنویس…"; setTextColor(Color.WHITE); setHintTextColor(Color.rgb(120, 132, 150)); setPadding(dp(12), dp(10), dp(12), dp(10)); minLines = 1; maxLines = 4
+            gravity = Gravity.TOP or Gravity.RIGHT; textDirection = View.TEXT_DIRECTION_FIRST_STRONG
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-            background = rounded(Color.rgb(30, 30, 40), 16f)
-        }
-        val inputRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+            background = rounded(Color.rgb(29, 34, 45), 14f)
         }
         inputRow.addView(messageInput, LinearLayout.LayoutParams(0, -2, 1f))
         inputRow.addView(smallButton("🎙") { startSpeech() })
-        page.addView(inputRow)
-        sendButton = actionButton("ارسال") { sendMessage() }
-        page.addView(sendButton)
-        val quickRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-        quickRow.addView(smallButton("گفت‌وگوی جدید") { confirmClearHistory() })
-        quickRow.addView(smallButton("میان‌بر گوشی") { showDeviceShortcuts() })
-        quickRow.addView(smallButton("کنترل روت امن") { showRootControls() })
-        quickRow.addView(smallButton("خواندن پاسخ") { speakLastAnswer() })
-        page.addView(quickRow)
-        val systemRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        systemRow.addView(smallButton("فعال‌سازی «سلام وینر»") { startWakeWord() })
-        systemRow.addView(smallButton("توقف میکروفون") { stopWakeWord() })
-        systemRow.addView(smallButton("بررسی روت") { checkRootStatus() })
-        page.addView(systemRow)
+        composer.addView(inputRow)
+        sendButton = actionButton("ارسال پیام  ➤") { sendMessage() }
+        composer.addView(sendButton, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(8) })
+        page.addView(composer, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+
+        val tools = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(0, dp(9), 0, 0) }
+        tools.addView(smallButton("＋ گفت‌وگوی جدید") { confirmClearHistory() }, LinearLayout.LayoutParams(0, -2, 1f))
+        tools.addView(smallButton("میان‌برها") { showDeviceShortcuts() }, LinearLayout.LayoutParams(0, -2, 1f))
+        tools.addView(smallButton("کنترل روت") { showRootControls() }, LinearLayout.LayoutParams(0, -2, 1f))
+        page.addView(tools)
+        val voice = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(0, dp(4), 0, 0) }
+        voice.addView(smallButton("▶ سلام وینر") { startWakeWord() }, LinearLayout.LayoutParams(0, -2, 1f))
+        voice.addView(smallButton("■ توقف میکروفون") { stopWakeWord() }, LinearLayout.LayoutParams(0, -2, 1f))
+        voice.addView(smallButton("خواندن پاسخ") { speakLastAnswer() }, LinearLayout.LayoutParams(0, -2, 1f))
+        page.addView(voice)
         setContentView(page)
     }
 
-    private fun label(text: String, size: Int, color: Int) = TextView(this).apply {
-        this.text = text
-        textSize = size.toFloat()
-        setTextColor(color)
-        textDirection = View.TEXT_DIRECTION_FIRST_STRONG
-        gravity = Gravity.RIGHT
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun panel(color: Int, stroke: Int, radius: Float) = GradientDrawable().apply {
+        setColor(color); cornerRadius = dp(radius.toInt()).toFloat(); setStroke(dp(1), stroke)
     }
 
-    private fun rounded(color: Int, radius: Float) = GradientDrawable().apply {
-        setColor(color)
-        cornerRadius = radius
+    private fun label(text: String, size: Int, color: Int) = TextView(this).apply {
+        this.text = text; textSize = size.toFloat(); setTextColor(color)
+        textDirection = View.TEXT_DIRECTION_FIRST_STRONG; gravity = Gravity.RIGHT
     }
+
+    private fun rounded(color: Int, radius: Float) = GradientDrawable().apply { setColor(color); cornerRadius = dp(radius.toInt()).toFloat() }
 
     private fun smallButton(text: String, action: () -> Unit) = Button(this).apply {
-        this.text = text
-        textSize = 12f
-        setOnClickListener { action() }
+        this.text = text; textSize = 11f; isAllCaps = false; minHeight = dp(42); minimumHeight = dp(42)
+        setTextColor(Color.rgb(207, 216, 228)); background = panel(Color.rgb(25, 30, 40), Color.rgb(54, 64, 81), 13f)
+        setPadding(dp(7), 0, dp(7), 0); stateListAnimator = null; setOnClickListener { action() }
     }
 
     private fun actionButton(text: String, action: () -> Unit) = Button(this).apply {
-        this.text = text
-        setTextColor(Color.WHITE)
-        background = rounded(Color.rgb(190, 25, 52), 18f)
-        setOnClickListener { action() }
+        this.text = text; textSize = 14f; isAllCaps = false; setTextColor(Color.WHITE)
+        background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Color.rgb(213, 37, 66), Color.rgb(151, 24, 48))).apply { cornerRadius = dp(14).toFloat() }
+        stateListAnimator = null; setOnClickListener { action() }
     }
 
     private fun renderHistory() {
+        transcript.removeAllViews()
         if (history.isEmpty()) {
-            transcript.text = "سلام! من WINNER AI هستم.\nاز تنظیمات سرور به پنل مدیریت متصل شو و گفت‌وگو را شروع کن."
+            val welcome = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(22), dp(18), dp(22)); background = panel(Color.rgb(18, 23, 32), Color.rgb(55, 64, 80), 18f) }
+            welcome.addView(label("خوش آمدی 👋", 20, Color.WHITE).apply { setTypeface(typeface, Typeface.BOLD) })
+            welcome.addView(label("من WINNER AI هستم. هر پرسشی داری بنویس یا با میکروفون صحبت کن. برای شروع، اتصال سرور را از دکمهٔ بالای صفحه تنظیم کن.", 14, Color.rgb(178, 188, 202)).apply { setPadding(0, dp(10), 0, 0); gravity = Gravity.RIGHT })
+            transcript.addView(welcome, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
             return
         }
-        transcript.text = history.joinToString("\n\n") { item ->
-            val who = if (item.role == "user") "شما" else "WINNER AI"
-            "$who:\n${item.content}"
+        history.forEach { item ->
+            val user = item.role == "user"
+            val bubble = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(11), dp(14), dp(11)); background = panel(if (user) Color.rgb(48, 28, 39) else Color.rgb(20, 26, 36), if (user) Color.rgb(116, 42, 62) else Color.rgb(48, 61, 78), 16f) }
+            bubble.addView(label(if (user) "شما" else "✦  WINNER AI", 11, if (user) Color.rgb(255, 125, 148) else Color.rgb(105, 205, 166)).apply { setTypeface(typeface, Typeface.BOLD) })
+            bubble.addView(label(item.content, 14, Color.rgb(235, 239, 245)).apply { setPadding(0, dp(6), 0, 0); gravity = Gravity.RIGHT; setTextIsSelectable(true); textDirection = View.TEXT_DIRECTION_FIRST_STRONG })
+            val params = LinearLayout.LayoutParams(if (user) (resources.displayMetrics.widthPixels * 0.84f).toInt() else -1, -2).apply { bottomMargin = dp(9); if (user) gravity = Gravity.END }
+            transcript.addView(bubble, params)
         }
     }
 
